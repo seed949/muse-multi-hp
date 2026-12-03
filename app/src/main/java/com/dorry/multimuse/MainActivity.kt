@@ -206,13 +206,29 @@ class MainActivity : Activity() {
     private fun showSpaceMenu(space: Space) {
         AlertDialog.Builder(this)
             .setTitle(space.name)
-            .setItems(arrayOf("Buka", "Ganti nama / URL", "Hapus")) { _, which ->
+            .setItems(arrayOf("Buka", "Ganti nama / URL", "Reset data login", "Hapus")) { _, which ->
                 when (which) {
                     0 -> openSpace(space)
                     1 -> showEditDialog(space)
-                    2 -> showDeleteConfirm(space)
+                    2 -> showResetConfirm(space)
+                    3 -> showDeleteConfirm(space)
                 }
             }
+            .show()
+    }
+
+    /** Reset data login satu Space (Fase 3): hapus cookie/sesi Space itu
+     *  saja — konfirmasi dulu, Space lain tidak terganggu. */
+    private fun showResetConfirm(space: Space) {
+        AlertDialog.Builder(this)
+            .setTitle("Reset data login ${space.name}?")
+            .setMessage("Cookie dan sesi login Space ini dihapus — kamu harus login lagi saat membukanya. Space lain tidak terganggu.")
+            .setPositiveButton("Reset") { _, _ ->
+                SpaceStore.resetData(this, space)
+                Toast.makeText(this, "Data login ${space.name} direset", Toast.LENGTH_SHORT).show()
+                reload()
+            }
+            .setNegativeButton("Batal", null)
             .show()
     }
 
@@ -254,3 +270,4 @@ class MainActivity : Activity() {
             .show()
     }
 }
+
