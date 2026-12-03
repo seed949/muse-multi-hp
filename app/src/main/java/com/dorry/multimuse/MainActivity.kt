@@ -34,7 +34,7 @@ import com.dorry.multimuse.data.SpaceStore
  * Fase 2: dialog tambah/edit Space bisa pilih warna + ikon (8 warna, 8 ikon).
  *
  * v2 (kunci PIN / biometrik): onResume memeriksa kunci — kalau kunci aktif
- * dan aplikasi sudah tidak dipakai 10 menit, layar kunci tampil dulu
+ * dan aplikasi sudah tidak dipakai 3 menit, layar kunci tampil dulu
  * sebelum daftar Space terlihat. Pengaturan kunci ada di tombol
  * "Kunci aplikasi" di bawah tombol tambah Space.
  */
@@ -323,7 +323,7 @@ class MainActivity : Activity() {
                 .setTitle("Kunci aplikasi")
                 .setMessage(
                     "Begitu aktif, aplikasi meminta PIN (atau sidik jari/wajah) " +
-                        "setiap kali dibuka setelah tidak dipakai 10 menit.\n\n" +
+                        "setiap kali dibuka setelah tidak dipakai 3 menit.\n\n" +
                         "Kalau lupa PIN, satu-satunya cara masuk lagi adalah hapus " +
                         "data aplikasi — semua login Space ikut hilang.",
                 )

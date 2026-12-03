@@ -21,7 +21,7 @@ import com.dorry.multimuse.data.SpaceStore
 
 /**
  * Layar kunci v2 — tampil sebelum dashboard / Space kalau kunci aktif dan
- * sesi sudah kedaluwarsa (aplikasi tidak dipakai 10 menit).
+ * sesi sudah kedaluwarsa (aplikasi tidak dipakai 3 menit).
  *
  * Berjalan di proses MAIN (tanpa android:process di manifest) dan TIDAK
  * PERNAH membuat WebView — jadi tidak ada sesi Space yang bisa bocor dari

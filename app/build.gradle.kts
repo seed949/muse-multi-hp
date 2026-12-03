@@ -11,8 +11,8 @@ android {
         applicationId = "com.dorry.multimuse"
         minSdk = 28
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.5.0-v2-pin"
+        versionCode = 9
+        versionName = "0.5.1-v2-pin-fix"
     }
 
     buildTypes {

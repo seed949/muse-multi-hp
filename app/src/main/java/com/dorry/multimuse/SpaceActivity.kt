@@ -140,7 +140,7 @@ open class SpaceActivity : Activity() {
     override fun onResume() {
         super.onResume()
         // Kembali dari background / layar kunci lain: kalau sesi kunci sudah
-        // kedaluwarsa (tidak dipakai 10 menit), kunci lagi.
+        // kedaluwarsa (tidak dipakai 3 menit), kunci lagi.
         if (isFinishing) return
         checkLock()
     }

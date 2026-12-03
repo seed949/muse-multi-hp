@@ -20,11 +20,11 @@ import java.security.SecureRandom
  * hash SHA-256(garam + PIN). PIN tidak pernah ditulis ke log.
  *
  * Aturan kunci: kunci muncul lagi kalau aplikasi tidak dipakai selama
- * 10 menit (IDLE_TIMEOUT_MS). Setiap MainActivity / SpaceActivity yang
+ * 3 menit (IDLE_TIMEOUT_MS). Setiap MainActivity / SpaceActivity yang
  * dibuka atau ditutup sambil terbuka memperbarui "terakhir dipakai"
  * (touchSession) — jadi pindah dashboard <-> Space tidak pernah mengunci
  * di tengah jalan, dan kunci hanya muncul setelah aplikasi benar-benar
- * didiamkan 10 menit.
+ * didiamkan 3 menit.
  *
  * Kalau lupa PIN: tidak ada jalan pintas — satu-satunya cara masuk lagi
  * adalah hapus data aplikasi (semua login Space ikut hilang). Peringatan
@@ -34,7 +34,7 @@ object LockStore {
     private const val FILE_NAME = "lock.json"
 
     /** Kunci muncul lagi setelah aplikasi tidak dipakai selama ini. */
-    const val IDLE_TIMEOUT_MS = 10 * 60 * 1000L // 10 menit
+    const val IDLE_TIMEOUT_MS = 3 * 60 * 1000L // 3 menit
     const val MIN_PIN_LEN = 4
     const val MAX_PIN_LEN = 6
     private const val MAX_FAILED = 5
