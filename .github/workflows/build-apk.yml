@@ -42,7 +42,11 @@ jobs:
       # obsolete 'tools' package that Google removed from the repository.
       - name: Install platform and build-tools
         run: |
-          set -o pipefail
+          # GitHub runs steps with bash -e -o pipefail: 'yes' dies with
+          # SIGPIPE once sdkmanager closes stdin, and pipefail turns that
+          # into a step failure ("yes: standard output: Broken pipe").
+          # Peanuts memakai set +o pipefail di sini (bukan -o) — disalin.
+          set +o pipefail
           SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDK" --licenses > /dev/null
           "$SDK" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
