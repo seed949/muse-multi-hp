@@ -21,6 +21,34 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Tiap Space jalan di prosesnya sendiri dengan folder data WebView
+             sendiri (suffix spaceN). Jangan ubah jumlah/nama proses tanpa
+             mengubah SpaceStore.MAX_SPACES + SpaceActivity1..5. -->
+        <activity
+            android:name=".SpaceActivity1"
+            android:exported="false"
+            android:process=":space1"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
+            android:name=".SpaceActivity2"
+            android:exported="false"
+            android:process=":space2"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
+            android:name=".SpaceActivity3"
+            android:exported="false"
+            android:process=":space3"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
+            android:name=".SpaceActivity4"
+            android:exported="false"
+            android:process=":space4"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
+            android:name=".SpaceActivity5"
+            android:exported="false"
+            android:process=":space5"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
     </application>
 
 </manifest>

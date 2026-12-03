@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Muse Multi HP</string>
+    <string name="dashboard_subtitle">Ketuk Space untuk membuka akunnya. Tahan Space untuk ganti nama / hapus.</string>
+    <string name="empty_state">Belum ada Space — buat Space pertama kamu.</string>
+    <string name="add_space">+ Tambah Space</string>
 </resources>

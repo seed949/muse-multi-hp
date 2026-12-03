@@ -1,0 +1,125 @@
+package com.dorry.multimuse.data
+
+import android.app.ActivityManager
+import android.content.Context
+import android.os.Process
+import org.json.JSONArray
+import java.io.File
+import java.util.UUID
+
+/**
+ * Daftar Space disimpan sebagai satu JSON array di SharedPreferences.
+ * Satu-satunya sumber daftar Space untuk dashboard, SpaceActivity, dan shortcuts.
+ *
+ * Palet warna per slot (tetap — supaya warna Space konsisten):
+ * slot 1 teal, 2 violet, 3 coral, 4 hijau, 5 amber.
+ */
+object SpaceStore {
+    private const val PREFS = "muse_multi_spaces"
+    private const val KEY = "spaces_json"
+    const val MAX_SPACES = 5
+    const val DEFAULT_HOME_URL = "https://muse.ai"
+
+    val SLOT_COLORS = intArrayOf(
+        0xFF0E9F8A.toInt(), // teal
+        0xFF7C5CFF.toInt(), // violet
+        0xFFFF6B5E.toInt(), // coral
+        0xFF3DAB4E.toInt(), // hijau
+        0xFFF2A93B.toInt(), // amber
+    )
+
+    fun load(context: Context): MutableList<Space> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+            ?: return mutableListOf()
+        return try {
+            val arr = JSONArray(raw)
+            val list = MutableList(arr.length()) { i -> Space.fromJson(arr.getJSONObject(i)) }
+            list.filter { it.slot in 1..MAX_SPACES && it.id.isNotEmpty() }.toMutableList()
+        } catch (e: Exception) {
+            mutableListOf()
+        }
+    }
+
+    fun save(context: Context, spaces: List<Space>) {
+        val arr = JSONArray()
+        spaces.forEach { arr.put(it.toJson()) }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY, arr.toString()).apply()
+    }
+
+    fun firstFreeSlot(spaces: List<Space>): Int =
+        (1..MAX_SPACES).firstOrNull { slot -> spaces.none { it.slot == slot } } ?: 0
+
+    fun create(context: Context, name: String, homeUrl: String): Space? {
+        val spaces = load(context)
+        if (spaces.size >= MAX_SPACES) return null
+        val slot = firstFreeSlot(spaces)
+        if (slot == 0) return null
+        val cleanName = name.trim().ifEmpty { "Space $slot" }
+        val space = Space(
+            id = UUID.randomUUID().toString(),
+            name = cleanName,
+            homeUrl = normalizeUrl(homeUrl),
+            color = SLOT_COLORS[slot - 1],
+            icon = cleanName.firstOrNull()?.uppercaseChar()?.toString() ?: "M",
+            slot = slot,
+        )
+        spaces.add(space)
+        spaces.sortBy { it.slot }
+        save(context, spaces)
+        return space
+    }
+
+    fun update(context: Context, space: Space) {
+        val spaces = load(context)
+        val idx = spaces.indexOfFirst { it.id == space.id }
+        if (idx < 0) return
+        spaces[idx] = space.copy(
+            icon = space.name.firstOrNull()?.uppercaseChar()?.toString() ?: "M",
+        )
+        save(context, spaces)
+    }
+
+    fun bySlot(context: Context, slot: Int): Space? =
+        load(context).firstOrNull { it.slot == slot }
+
+    fun byId(context: Context, id: String): Space? =
+        load(context).firstOrNull { it.id == id }
+
+    /**
+     * Hapus Space + sesi loginnya. Urutan penting:
+     * 1. Matikan proses :spaceN kalau masih hidup (proses itu milik UID kita
+     *    sendiri, jadi Process.killProcess diizinkan).
+     * 2. Hapus folder data WebView proses itu (app_webview_spaceN — nama ini
+     *    dari source Chromium AwBrowserProcess: WEBVIEW_DIR_BASENAME + "_" +
+     *    suffix) — supaya Space baru di slot yang sama tidak mewarisi sesi lama.
+     * 3. Hapus dari daftar.
+     * Folder proses lain tidak pernah disentuh.
+     */
+    fun delete(context: Context, space: Space) {
+        killSpaceProcess(context, space.slot)
+        val dir = File(context.dataDir, "app_webview_space${space.slot}")
+        if (dir.exists()) dir.deleteRecursively()
+        val spaces = load(context).filter { it.id != space.id }
+        save(context, spaces)
+    }
+
+    private fun killSpaceProcess(context: Context, slot: Int) {
+        try {
+            val target = "${context.packageName}:space$slot"
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            am.runningAppProcesses?.forEach { info ->
+                if (info.processName == target) Process.killProcess(info.pid)
+            }
+        } catch (e: Exception) {
+            // Proses sudah mati atau tidak bisa dimatikan — lanjut hapus folder.
+        }
+    }
+
+    fun normalizeUrl(raw: String): String {
+        val t = raw.trim()
+        if (t.isEmpty()) return DEFAULT_HOME_URL
+        if (t.startsWith("http://") || t.startsWith("https://")) return t
+        return "https://$t"
+    }
+}
