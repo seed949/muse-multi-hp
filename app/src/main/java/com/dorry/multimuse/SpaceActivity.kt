@@ -120,7 +120,7 @@ open class SpaceActivity : Activity() {
                 filePathCallback?.onReceiveValue(null)
                 filePathCallback = callback
                 cameraPhotoUri = null
-                if (params.isCaptureEnabled &&
+                if (acceptsImages(params) &&
                     ContextCompat.checkSelfPermission(this@SpaceActivity, Manifest.permission.CAMERA)
                         != PackageManager.PERMISSION_GRANTED
                 ) {
@@ -186,6 +186,23 @@ open class SpaceActivity : Activity() {
 
     // ================= Upload file =================
 
+    /**
+     * Apakah input file ini menerima gambar? True kalau acceptTypes kosong
+     * (tanpa atribut accept = terima semua), berisi "*/*", atau ada yang
+     * diawali "image/". Dipakai sebagai gerbang opsi kamera — seperti
+     * Chrome, kamera ditawarkan untuk input gambar walaupun website tidak
+     * memakai atribut HTML `capture` (isCaptureEnabled hanya true kalau
+     * ada atribut capture, dan tombol lampiran biasa tidak memilikinya).
+     */
+    private fun acceptsImages(params: WebChromeClient.FileChooserParams): Boolean {
+        val types = params.acceptTypes
+        if (types.isEmpty()) return true
+        return types.any { type ->
+            val t = type.trim()
+            t.isEmpty() || t == "*/*" || t.startsWith("image/")
+        }
+    }
+
     private fun openFileChooser(params: WebChromeClient.FileChooserParams) {
         val allowMultiple = params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
         val acceptType = params.acceptTypes.firstOrNull { it.isNotBlank() } ?: "*/*"
@@ -195,7 +212,7 @@ open class SpaceActivity : Activity() {
             putExtra(Intent.EXTRA_ALLOW_MULTIPLE, allowMultiple)
         }
         val intents = mutableListOf<Intent>()
-        if (params.isCaptureEnabled &&
+        if (acceptsImages(params) &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         ) {
             createCameraPhotoUri()?.let { uri ->
