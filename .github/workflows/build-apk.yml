@@ -1,7 +1,11 @@
-# Fase 0: build APK debug minimal (1 Activity + 1 WebView).
+# Fase 0: build APK release minimal (1 Activity + 1 WebView), release-signed.
 # Pola dari seed949/peanuts-native .github/workflows/build-apk.yml (branch joy-g67-za-locked):
 # ubuntu-24.04, JDK 17 Temurin, sdkmanager install platform + build-tools 36.0.0,
-# ./gradlew assembleDebug, upload-artifact. Tanpa NDK, tanpa keystore (debug saja).
+# ./gradlew assembleRelease, sign dengan apksigner + keystore dari secrets,
+# upload-artifact. Tanpa NDK.
+# Keystore khusus aplikasi ini (alias musemulti) disimpan di Actions secrets:
+# RELEASE_KEYSTORE_BASE64, RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS,
+# RELEASE_KEY_PASSWORD. JANGAN PERNAH commit keystore ke repo (repo PUBLIC).
 name: Build APK (Muse Multi HP)
 
 on:
@@ -22,7 +26,7 @@ defaults:
 
 jobs:
   build:
-    name: Build debug APK
+    name: Build release APK
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -52,15 +56,39 @@ jobs:
           "$SDK" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
 
-      - name: Build debug APK
+      - name: Decode release keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+
+      - name: Build release APK
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --console=plain
+          ./gradlew assembleRelease --console=plain
+
+      - name: Sign and verify release APK
+        env:
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          UNSIGNED="app/build/outputs/apk/release/app-release-unsigned.apk"
+          ALIGNED="$RUNNER_TEMP/app-release-aligned.apk"
+          SIGNED="app/build/outputs/apk/release/app-release.apk"
+          "$BT/zipalign" -f -p 4 "$UNSIGNED" "$ALIGNED"
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/release.keystore" \
+            --ks-key-alias "$RELEASE_KEY_ALIAS" \
+            --ks-pass "env:RELEASE_KEYSTORE_PASSWORD" \
+            --key-pass "env:RELEASE_KEY_PASSWORD" \
+            --out "$SIGNED" "$ALIGNED"
+          "$BT/apksigner" verify --verbose "$SIGNED"
 
       - name: Upload the APK
         uses: actions/upload-artifact@v4
         with:
-          name: muse-multi-hp-phase0
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: muse-multi-hp-phase0-release
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
