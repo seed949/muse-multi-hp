@@ -11,8 +11,13 @@ import com.dorry.multimuse.data.SpaceStore
 
 /**
  * Shortcut dinamis per Space (tekan lama ikon aplikasi → pilih Space).
- * Maksimal 5 (sama dengan jumlah Space); kalau launcher hanya menampilkan
- * 4, yang tampil duluan adalah Space 1–4 (diurutkan berdasarkan rank).
+ * Android membatasi jumlah shortcut dinamis per activity — biasanya 5
+ * (ShortcutManager.maxShortcutCountPerActivity). Kalau Seed punya 7 Space,
+ * yang dibuat hanya 5 pertama (slot 1–5, diurutkan berdasarkan rank);
+ * Space 6–7 tetap bisa dibuka dari dashboard. Daftar tidak pernah
+ * dipaksakan melebihi batas sistem: setDynamicShortcuts melempar
+ * IllegalArgumentException kalau list-nya kepanjangan, dan kalau itu
+ * terjadi SEMUA shortcut hilang — jadi potong dulu ke batas sistem.
  * Dipanggil setiap daftar Space berubah.
  */
 object Shortcuts {
@@ -30,7 +35,9 @@ object Shortcuts {
                     .setRank(space.slot)
                     .build()
             }
-            manager.dynamicShortcuts = shortcuts
+            // Hormati batas sistem (biasanya 5): Space 6–7 tidak dapat
+            // shortcut, tapi tetap dibuka dari dashboard.
+            manager.dynamicShortcuts = shortcuts.take(manager.maxShortcutCountPerActivity)
         } catch (e: Exception) {
             // Shortcut gagal dibuat (mis. launcher tidak mendukung) — aplikasi
             // tetap jalan normal lewat dashboard.
@@ -45,6 +52,8 @@ object Shortcuts {
             3 -> SpaceActivity3::class.java
             4 -> SpaceActivity4::class.java
             5 -> SpaceActivity5::class.java
+            6 -> SpaceActivity6::class.java
+            7 -> SpaceActivity7::class.java
             else -> SpaceActivity1::class.java
         }
         return Intent(context, activityClass).apply {

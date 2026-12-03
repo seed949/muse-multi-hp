@@ -4,7 +4,7 @@
 Memverifikasi dari kode + manifest + APK bahwa isolasi antar-Space
 benar-benar bekerja, bukan sekadar kelihatan bekerja:
 
-  (a) tiap SpaceActivity memakai proses berbeda (:space1..:space5) dengan
+  (a) tiap SpaceActivity memakai proses berbeda (:space1..:space7) dengan
       suffix data WebView berbeda;
   (b) hapus/reset Space N hanya menyentuh folder app_webview_spaceN milik
       slot itu — tidak ada kode yang menghapus folder Space lain;
@@ -26,8 +26,8 @@ EXPECTED_CERT_SHA256 = (
     "3C:20:CD:F8:AC:41:93:65:58:3E:D5:14:61:5B:36:CD:EB:A1:A4:E1:"
     "03:20:74:2E:4D:B5:6A:C7:9A:30:9D:DA"
 )
-EXPECTED_VERSION_CODE = 10
-EXPECTED_VERSION_NAME = "0.6.0-v2-backup"
+EXPECTED_VERSION_CODE = 11
+EXPECTED_VERSION_NAME = "0.7.0-v2-slots"
 EXPECTED_APP_ID = "com.dorry.multimuse"
 
 results = []
@@ -69,15 +69,15 @@ def main():
     manifest = (src_main / "AndroidManifest.xml").read_text()
     procs = re.findall(r'android:name="\.SpaceActivity(\d)"\s*\n?\s*android:exported="false"\s*\n?\s*android:process=":space(\d)"', manifest)
     # Fallback longgar: cari pasangan activity/process di mana pun urutannya.
-    if len(procs) != 5:
+    if len(procs) != 7:
         acts = re.findall(r'android:name="\.SpaceActivity(\d)"', manifest)
         prs = re.findall(r'android:process=":space(\d)"', manifest)
-        ok = sorted(acts) == ["1", "2", "3", "4", "5"] and sorted(prs) == ["1", "2", "3", "4", "5"]
-        check("(a) manifest: 5 SpaceActivity + 5 proses :space1..:space5",
+        ok = sorted(acts) == ["1", "2", "3", "4", "5", "6", "7"] and sorted(prs) == ["1", "2", "3", "4", "5", "6", "7"]
+        check("(a) manifest: 7 SpaceActivity + 7 proses :space1..:space7",
               ok, f"activities={sorted(acts)} processes={sorted(prs)}")
     else:
-        ok = all(a == p for a, p in procs) and sorted(a for a, _ in procs) == ["1", "2", "3", "4", "5"]
-        check("(a) manifest: 5 SpaceActivity + 5 proses :space1..:space5",
+        ok = all(a == p for a, p in procs) and sorted(a for a, _ in procs) == ["1", "2", "3", "4", "5", "6", "7"]
+        check("(a) manifest: 7 SpaceActivity + 7 proses :space1..:space7",
               ok, f"pasangan={procs}")
 
     app = (src_main / "java/com/dorry/multimuse/MuseMultiApp.kt").read_text()
@@ -179,7 +179,7 @@ def main():
           and "wipeSpaceDataDir" not in backup_code
           and "resetData" not in backup_code,
           "restore hanya SpaceStore.save — sesi slot yang ada tidak disentuh")
-    check("v2: restore validasi file (JSON + slot 1-5 + nama + URL) + konfirmasi",
+    check("v2: restore validasi file (JSON + slot 1-7 + nama + URL) + konfirmasi",
           "BackupException" in backup_code
           and "showRestoreConfirm" in ma
           and "Pulihkan" in ma,
@@ -189,9 +189,29 @@ def main():
           and "ACTION_CREATE_DOCUMENT" in ma and "ACTION_OPEN_DOCUMENT" in ma,
           "pemilih file sistem — tidak butuh izin penyimpanan")
 
+    # ---------- fitur v2: slot Space ke-6 dan ke-7 ----------
+    check("v2: SpaceActivity6/7 ada (subclass SpaceActivity, slot 6/7)",
+          "class SpaceActivity6 : SpaceActivity()" in sa
+          and "class SpaceActivity7 : SpaceActivity()" in sa
+          and "override val slot = 6" in sa
+          and "override val slot = 7" in sa,
+          "slot 6/7 mewarisi semua fitur SpaceActivity (upload, izin, crash, kunci)")
+    check("v2: SpaceStore.MAX_SPACES = 7 + SLOT_COLORS 7 warna default",
+          "MAX_SPACES = 7" in store
+          and store.count("0xFF") >= 7
+          and "0xFFE84A8A" in store and "0xFF2E7DE9" in store,
+          "slot 6 pink, slot 7 biru; create() pakai SLOT_COLORS[slot-1]")
+    shortcuts = (src_main / "java/com/dorry/multimuse/Shortcuts.kt").read_text()
+    check("v2: Shortcuts kenal slot 6/7 + hormati batas sistem",
+          "SpaceActivity6::class.java" in shortcuts
+          and "SpaceActivity7::class.java" in shortcuts
+          and "maxShortcutCountPerActivity" in shortcuts,
+          "slot 6/7 masuk shortcut kalau sistem mengizinkan (biasanya 5); "
+          "sisanya dibuka dari dashboard")
+
     # ---------- versi + applicationId ----------
     gradle = (repo / "app/build.gradle.kts").read_text()
-    check("update flow: versionCode 10, versionName 0.6.0-v2-backup, appId tetap",
+    check("update flow: versionCode 11, versionName 0.7.0-v2-slots, appId tetap",
           f"versionCode = {EXPECTED_VERSION_CODE}" in gradle
           and f'versionName = "{EXPECTED_VERSION_NAME}"' in gradle
           and f'applicationId = "{EXPECTED_APP_ID}"' in gradle)
@@ -217,9 +237,9 @@ def main():
                     return (needle.encode() in manifest_bytes
                             or needle.encode("utf-16-le") in manifest_bytes)
 
-                check("APK manifest: 5 SpaceActivity + 5 proses + versi 0.6.0-v2-backup",
-                      all(in_bytes(f"SpaceActivity{n}") for n in range(1, 6))
-                      and all(in_bytes(f":space{n}") for n in range(1, 6))
+                check("APK manifest: 7 SpaceActivity + 7 proses + versi 0.7.0-v2-slots",
+                      all(in_bytes(f"SpaceActivity{n}") for n in range(1, 8))
+                      and all(in_bytes(f":space{n}") for n in range(1, 8))
                       and in_bytes(EXPECTED_VERSION_NAME)
                       and in_bytes("LockActivity"))
                 for needle in ("onRenderProcessGone", "setDataDirectorySuffix",

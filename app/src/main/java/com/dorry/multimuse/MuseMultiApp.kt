@@ -10,7 +10,7 @@ import androidx.webkit.ProcessGlobalConfig
  * Dashboard (proses default) TIDAK PERNAH membuat WebView, jadi tidak
  * memakai suffix apa pun.
  *
- * Proses :spaceN (N = 1..5) memanggil setDataDirectorySuffix("spaceN")
+ * Proses :spaceN (N = 1..7) memanggil setDataDirectorySuffix("spaceN")
  * SEBELUM WebView pertama dibuat di proses itu — tiap proses punya folder
  * data WebView sendiri (app_webview_spaceN): cookie, localStorage,
  * IndexedDB, cache terpisah total.

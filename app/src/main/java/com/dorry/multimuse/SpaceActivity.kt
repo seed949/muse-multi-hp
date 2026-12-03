@@ -63,7 +63,7 @@ import java.util.Locale
  */
 open class SpaceActivity : Activity() {
 
-    /** Slot proses ini (1–5). Di-override tiap subclass. */
+    /** Slot proses ini (1–7). Di-override tiap subclass. */
     protected open val slot: Int = 0
 
     private lateinit var webView: WebView
@@ -585,4 +585,12 @@ class SpaceActivity4 : SpaceActivity() {
 
 class SpaceActivity5 : SpaceActivity() {
     override val slot = 5
+}
+
+class SpaceActivity6 : SpaceActivity() {
+    override val slot = 6
+}
+
+class SpaceActivity7 : SpaceActivity() {
+    override val slot = 7
 }

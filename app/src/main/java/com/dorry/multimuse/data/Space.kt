@@ -3,8 +3,8 @@ package com.dorry.multimuse.data
 import org.json.JSONObject
 
 /**
- * Satu Space = satu akun Muse. Slot 1–5 menentukan proses Android
- * (:space1..:space5) dan folder data WebView (app_webview_spaceN).
+ * Satu Space = satu akun Muse. Slot 1–7 menentukan proses Android
+ * (:space1..:space7) dan folder data WebView (app_webview_spaceN).
  * Slot tidak pernah berubah selama Space hidup; hapus Space membebaskan slotnya.
  */
 data class Space(
