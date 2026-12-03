@@ -26,8 +26,8 @@ EXPECTED_CERT_SHA256 = (
     "3C:20:CD:F8:AC:41:93:65:58:3E:D5:14:61:5B:36:CD:EB:A1:A4:E1:"
     "03:20:74:2E:4D:B5:6A:C7:9A:30:9D:DA"
 )
-EXPECTED_VERSION_CODE = 6
-EXPECTED_VERSION_NAME = "0.4.0-phase3"
+EXPECTED_VERSION_CODE = 8
+EXPECTED_VERSION_NAME = "0.5.0-v2-pin"
 EXPECTED_APP_ID = "com.dorry.multimuse"
 
 results = []
@@ -133,9 +133,37 @@ def main():
     check("Fase 3: menu 'Reset data login' di dashboard",
           "Reset data login" in ma and "resetData" in ma)
 
+    # ---------- fitur v2: kunci PIN / biometrik ----------
+    lock_store = (src_main / "java/com/dorry/multimuse/LockStore.kt").read_text()
+    lock_store_code = strip_comments(lock_store)
+    check("v2: LockStore simpan PIN sebagai hash SHA-256 + garam (bukan mentah)",
+          "SHA-256" in lock_store_code and "pinHashHex" in lock_store_code
+          and "MessageDigest.isEqual" in lock_store_code,
+          "hash SHA-256(garam + PIN), banding constant-time")
+    check("v2: LockStore state di file JSON (baca segar antar-proses)",
+          '"lock.json"' in lock_store_code and "filesDir" in lock_store_code,
+          "bukan SharedPreferences — tidak basi antar-proses")
+    lock_act = (src_main / "java/com/dorry/multimuse/LockActivity.kt").read_text()
+    check("v2: LockActivity pakai BiometricPrompt + keypad PIN",
+          "BiometricPrompt" in lock_act and "BIOMETRIC_STRONG" in lock_act
+          and "Buka kunci" in lock_act)
+    check("v2: LockActivity Back = sembunyikan aplikasi (bukan tutup kunci)",
+          "moveTaskToBack" in lock_act)
+    check("v2: MainActivity memeriksa kunci di onResume",
+          "LockStore.needsLock" in ma and "checkLock" in ma)
+    check("v2: SpaceActivity memeriksa kunci di onCreate + onResume",
+          "LockStore.needsLock" in sa and "checkLock" in sa
+          and "TARGET_SPACE" in sa)
+    check("v2: manifest — LockActivity di proses main (tanpa android:process)",
+          'android:name=".LockActivity"' in manifest
+          and "USE_BIOMETRIC" in manifest)
+    check("v2: pengaturan kunci ada di dashboard (tombol + dialog PIN)",
+          "btn_lock_settings" in ma and "Kunci aplikasi" in ma
+          and "showCreatePinDialog" in ma and "showVerifyPinDialog" in ma)
+
     # ---------- versi + applicationId ----------
     gradle = (repo / "app/build.gradle.kts").read_text()
-    check("update flow: versionCode 6, versionName 0.4.0-phase3, appId tetap",
+    check("update flow: versionCode 8, versionName 0.5.0-v2-pin, appId tetap",
           f"versionCode = {EXPECTED_VERSION_CODE}" in gradle
           and f'versionName = "{EXPECTED_VERSION_NAME}"' in gradle
           and f'applicationId = "{EXPECTED_APP_ID}"' in gradle)
@@ -161,12 +189,15 @@ def main():
                     return (needle.encode() in manifest_bytes
                             or needle.encode("utf-16-le") in manifest_bytes)
 
-                check("APK manifest: 5 SpaceActivity + 5 proses + versi 0.4.0-phase3",
+                check("APK manifest: 5 SpaceActivity + 5 proses + versi 0.5.0-v2-pin",
                       all(in_bytes(f"SpaceActivity{n}") for n in range(1, 6))
                       and all(in_bytes(f":space{n}") for n in range(1, 6))
-                      and in_bytes(EXPECTED_VERSION_NAME))
+                      and in_bytes(EXPECTED_VERSION_NAME)
+                      and in_bytes("LockActivity"))
                 for needle in ("onRenderProcessGone", "setDataDirectorySuffix",
-                               "app_webview_space", "resetData", "acceptsImages"):
+                               "app_webview_space", "resetData", "acceptsImages",
+                               "LockActivity", "LockStore", "BiometricPrompt",
+                               "SHA-256"):
                     check(f"APK dex: berisi {needle}", needle.encode() in dex)
             except zipfile.BadZipFile:
                 check("APK: file zip valid", False)

@@ -48,4 +48,13 @@
         android:layout_marginTop="12dp"
         android:text="@string/add_space" />
 
+    <!-- v2: pengaturan kunci PIN / biometrik. Teks status (Aktif/Nonaktif)
+         diatur dari kode di MainActivity.reload(). -->
+    <Button
+        android:id="@+id/btn_lock_settings"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Kunci aplikasi" />
+
 </LinearLayout>

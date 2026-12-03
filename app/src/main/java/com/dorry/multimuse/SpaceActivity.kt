@@ -53,6 +53,13 @@ import java.util.Locale
  * Perbaikan Fase 3: tombol "Kembali ke Muse" di bilah atas — muat URL home
  * Space ini (berguna setelah buka tautan/web dari chat). Tombol Back HP
  * mundur satu halaman dulu (canGoBack), baru menutup Space.
+ *
+ * v2 (kunci PIN / biometrik): onCreate dan onResume memeriksa kunci dulu —
+ * kalau kunci aktif dan sesi kedaluwarsa, layar kunci tampil (dengan
+ * target Space ini) dan Space ini ditutup; tidak ada jalan masuk ke
+ * WebView tanpa buka kunci. Ini juga menutup celah shortcut aplikasi:
+ * shortcut mengarah ke SpaceActivity, dan gerbang di sini melempar ke
+ * layar kunci dulu.
  */
 open class SpaceActivity : Activity() {
 
@@ -100,6 +107,10 @@ open class SpaceActivity : Activity() {
             return
         }
 
+        // Gerbang kunci v2 — sebelum WebView dibuat. Kalau terkunci, layar
+        // kunci tampil (target Space ini) dan Space ini ditutup.
+        if (checkLock()) return
+
         val found = SpaceStore.bySlot(this, slot)
         if (found == null) {
             Toast.makeText(this, "Space tidak ditemukan", Toast.LENGTH_SHORT).show()
@@ -124,6 +135,38 @@ open class SpaceActivity : Activity() {
         lastUrl = SpaceStore.loadLastUrl(this, slot) ?: space.homeUrl
         webView = createWebView()
         webView.loadUrl(lastUrl)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Kembali dari background / layar kunci lain: kalau sesi kunci sudah
+        // kedaluwarsa (tidak dipakai 10 menit), kunci lagi.
+        if (isFinishing) return
+        checkLock()
+    }
+
+    override fun onPause() {
+        // Space ditinggalkan — perbarui "terakhir dipakai" supaya sesi kunci
+        // tidak kedaluwarsa di tengah pemakaian.
+        LockStore.touchSession(this)
+        super.onPause()
+    }
+
+    /**
+     * Gerbang kunci v2: kalau kunci aktif dan sesi kedaluwarsa, lempar ke
+     * layar kunci (dengan target Space ini) dan tutup Space ini — tidak ada
+     * jalan masuk ke WebView tanpa buka kunci dulu. Berlaku juga untuk
+     * Space yang dibuka lewat shortcut aplikasi. Kalau masih dalam sesi,
+     * perbarui "terakhir dipakai". True = Space ini ditutup (terkunci).
+     */
+    private fun checkLock(): Boolean {
+        if (LockStore.needsLock(this)) {
+            startActivity(LockActivity.intentFor(this, LockActivity.TARGET_SPACE, slot))
+            finish()
+            return true
+        }
+        LockStore.touchSession(this)
+        return false
     }
 
     /**

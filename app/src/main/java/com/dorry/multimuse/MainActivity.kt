@@ -7,11 +7,14 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.Editable
+import android.text.InputFilter
+import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -29,6 +32,11 @@ import com.dorry.multimuse.data.SpaceStore
  * login Space itu (lihat SpaceStore.delete).
  *
  * Fase 2: dialog tambah/edit Space bisa pilih warna + ikon (8 warna, 8 ikon).
+ *
+ * v2 (kunci PIN / biometrik): onResume memeriksa kunci — kalau kunci aktif
+ * dan aplikasi sudah tidak dipakai 10 menit, layar kunci tampil dulu
+ * sebelum daftar Space terlihat. Pengaturan kunci ada di tombol
+ * "Kunci aplikasi" di bawah tombol tambah Space.
  */
 class MainActivity : Activity() {
 
@@ -60,19 +68,46 @@ class MainActivity : Activity() {
         recycler.adapter = adapter
 
         findViewById<Button>(R.id.btn_add_space).setOnClickListener { showAddDialog() }
+        findViewById<Button>(R.id.btn_lock_settings).setOnClickListener { showLockSettings() }
         refreshEmptyState()
         Shortcuts.refresh(this)
     }
 
     override fun onResume() {
         super.onResume()
+        checkLock()
         reload()
+    }
+
+    override fun onPause() {
+        // Aplikasi ditinggalkan (mis. pindah ke Space / aplikasi lain) —
+        // perbarui "terakhir dipakai" supaya sesi kunci tidak kedaluwarsa
+        // di tengah pemakaian.
+        LockStore.touchSession(this)
+        super.onPause()
+    }
+
+    /**
+     * Gerbang kunci v2: kalau kunci aktif dan sesi kedaluwarsa, tampilkan
+     * layar kunci dulu. Kalau masih dalam sesi, perbarui "terakhir dipakai".
+     * Hanya dipanggil dari onResume — onResume juga jalan saat pertama kali
+     * dashboard tampil, dan saat kembali dari Space; layar kunci di atas
+     * menahan MainActivity, jadi tidak ada celah masuk tanpa buka kunci.
+     */
+    private fun checkLock() {
+        if (LockStore.needsLock(this)) {
+            startActivity(LockActivity.intentFor(this, LockActivity.TARGET_MAIN, 0))
+        } else {
+            LockStore.touchSession(this)
+        }
     }
 
     private fun reload() {
         spaces = SpaceStore.load(this)
         adapter.update(spaces)
         refreshEmptyState()
+        findViewById<Button>(R.id.btn_lock_settings).text =
+            if (LockStore.isEnabled(this)) "Kunci aplikasi: Aktif" else "Kunci aplikasi: Nonaktif"
         Shortcuts.refresh(this)
     }
 
@@ -264,6 +299,178 @@ class MainActivity : Activity() {
             .setPositiveButton("Hapus") { _, _ ->
                 SpaceStore.delete(this, space)
                 Toast.makeText(this, "${space.name} dihapus", Toast.LENGTH_SHORT).show()
+                reload()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    // ================= Kunci aplikasi (v2: PIN / biometrik) =================
+
+    /** Menu pengaturan kunci. Kalau kunci belum pernah diatur, kunci dalam
+     *  keadaan NONAKTIF — Seed mengaktifkan sendiri dari sini. */
+    private fun showLockSettings() {
+        if (LockStore.isLockedOut(this)) {
+            Toast.makeText(
+                this,
+                "Terlalu banyak PIN salah. Coba lagi dalam ${LockStore.lockoutRemainingSec(this)} detik.",
+                Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+        if (!LockStore.isEnabled(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("Kunci aplikasi")
+                .setMessage(
+                    "Begitu aktif, aplikasi meminta PIN (atau sidik jari/wajah) " +
+                        "setiap kali dibuka setelah tidak dipakai 10 menit.\n\n" +
+                        "Kalau lupa PIN, satu-satunya cara masuk lagi adalah hapus " +
+                        "data aplikasi — semua login Space ikut hilang.",
+                )
+                .setPositiveButton("Aktifkan") { _, _ -> showCreatePinDialog(firstTime = true) }
+                .setNegativeButton("Batal", null)
+                .show()
+            return
+        }
+        val bioLabel = if (LockStore.isBiometricEnabled(this)) {
+            "Sidik jari/wajah: Aktif"
+        } else {
+            "Sidik jari/wajah: Nonaktif"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Kunci aplikasi: Aktif")
+            .setItems(arrayOf("Ganti PIN", bioLabel, "Matikan kunci")) { _, which ->
+                when (which) {
+                    0 -> showVerifyPinDialog { showCreatePinDialog(firstTime = false) }
+                    1 -> showVerifyPinDialog { toggleBiometric() }
+                    2 -> showVerifyPinDialog { showDisableConfirm() }
+                }
+            }
+            .show()
+    }
+
+    /** Minta PIN lama dulu sebelum ganti PIN / ubah biometrik / matikan kunci. */
+    private fun showVerifyPinDialog(onOk: () -> Unit) {
+        if (LockStore.isLockedOut(this)) {
+            Toast.makeText(
+                this,
+                "Terlalu banyak PIN salah. Coba lagi dalam ${LockStore.lockoutRemainingSec(this)} detik.",
+                Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            filters = arrayOf(InputFilter.LengthFilter(LockStore.MAX_PIN_LEN))
+            hint = "PIN lama (4-6 digit)"
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(16), dp(24), dp(8))
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Masukkan PIN lama")
+            .setView(container)
+            .setPositiveButton("Periksa") { _, _ ->
+                val pin = input.text.toString()
+                if (LockStore.verifyPin(this, pin)) {
+                    onOk()
+                } else {
+                    if (LockStore.isLockedOut(this)) {
+                        Toast.makeText(
+                            this,
+                            "Terlalu banyak PIN salah. Coba lagi dalam ${LockStore.lockoutRemainingSec(this)} detik.",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    } else {
+                        Toast.makeText(this, "PIN salah", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    /** Buat PIN pertama (aktifkan kunci) atau ganti PIN lama. PIN disimpan
+     *  sebagai hash, bukan angka aslinya. */
+    private fun showCreatePinDialog(firstTime: Boolean) {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(16), dp(24), dp(8))
+        }
+        val pin1 = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            filters = arrayOf(InputFilter.LengthFilter(LockStore.MAX_PIN_LEN))
+            hint = "PIN baru (4-6 digit)"
+        }
+        val pin2 = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            filters = arrayOf(InputFilter.LengthFilter(LockStore.MAX_PIN_LEN))
+            hint = "Ulangi PIN baru"
+        }
+        container.addView(pin1)
+        container.addView(pin2)
+        var bioCheck: CheckBox? = null
+        if (LockActivity.isBiometricAvailable(this)) {
+            bioCheck = CheckBox(this).apply {
+                text = "Aktifkan sidik jari/wajah juga"
+                isChecked = !firstTime && LockStore.isBiometricEnabled(this@MainActivity)
+            }
+            container.addView(bioCheck)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(if (firstTime) "Buat PIN" else "Ganti PIN")
+            .setView(container)
+            .setPositiveButton("Simpan") { _, _ ->
+                val p1 = pin1.text.toString()
+                val p2 = pin2.text.toString()
+                when {
+                    p1.length < LockStore.MIN_PIN_LEN || p1.length > LockStore.MAX_PIN_LEN ->
+                        Toast.makeText(this, "PIN harus 4-6 digit angka", Toast.LENGTH_SHORT).show()
+                    !p1.all { it.isDigit() } ->
+                        Toast.makeText(this, "PIN hanya boleh angka", Toast.LENGTH_SHORT).show()
+                    p1 != p2 ->
+                        Toast.makeText(this, "PIN tidak sama, ulangi", Toast.LENGTH_SHORT).show()
+                    else -> {
+                        if (firstTime) {
+                            LockStore.enable(this, p1, bioCheck?.isChecked == true)
+                            Toast.makeText(this, "Kunci aplikasi aktif", Toast.LENGTH_SHORT).show()
+                        } else {
+                            LockStore.setPin(this, p1)
+                            bioCheck?.let { LockStore.setBiometricEnabled(this, it.isChecked) }
+                            Toast.makeText(this, "PIN diganti", Toast.LENGTH_SHORT).show()
+                        }
+                        reload()
+                    }
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun toggleBiometric() {
+        if (LockStore.isBiometricEnabled(this)) {
+            LockStore.setBiometricEnabled(this, false)
+            Toast.makeText(this, "Sidik jari/wajah dimatikan — kunci pakai PIN saja", Toast.LENGTH_SHORT).show()
+        } else {
+            if (!LockActivity.isBiometricAvailable(this)) {
+                Toast.makeText(this, "HP ini tidak punya sidik jari/wajah yang terdaftar", Toast.LENGTH_LONG).show()
+                return
+            }
+            LockStore.setBiometricEnabled(this, true)
+            Toast.makeText(this, "Sidik jari/wajah diaktifkan", Toast.LENGTH_SHORT).show()
+        }
+        reload()
+    }
+
+    private fun showDisableConfirm() {
+        AlertDialog.Builder(this)
+            .setTitle("Matikan kunci?")
+            .setMessage("Siapa pun yang pegang HP bisa langsung membuka aplikasi dan semua akun Muse di dalamnya.")
+            .setPositiveButton("Matikan") { _, _ ->
+                LockStore.disable(this)
+                Toast.makeText(this, "Kunci aplikasi dimatikan", Toast.LENGTH_SHORT).show()
                 reload()
             }
             .setNegativeButton("Batal", null)

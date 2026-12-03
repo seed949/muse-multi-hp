@@ -11,8 +11,8 @@ android {
         applicationId = "com.dorry.multimuse"
         minSdk = 28
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.4.1-phase3-fix"
+        versionCode = 8
+        versionName = "0.5.0-v2-pin"
     }
 
     buildTypes {
@@ -38,5 +38,9 @@ dependencies {
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     // Fase 2: FileProvider + ContextCompat (izin runtime kamera/mik/lokasi).
     implementation("androidx.core:core-ktx:1.13.1")
+    // v2: kunci PIN / biometrik — BiometricPrompt (butuh FragmentActivity
+    // untuk LockActivity; fragment-ktx menyediakannya tanpa AppCompat).
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
 }
 
