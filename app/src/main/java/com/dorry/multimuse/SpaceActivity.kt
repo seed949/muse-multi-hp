@@ -188,7 +188,7 @@ open class SpaceActivity : Activity() {
 
     /**
      * Apakah input file ini menerima gambar? True kalau acceptTypes kosong
-     * (tanpa atribut accept = terima semua), berisi "*/*", atau ada yang
+     * (tanpa atribut accept = terima semua), berisi wildcard, atau ada yang
      * diawali "image/". Dipakai sebagai gerbang opsi kamera — seperti
      * Chrome, kamera ditawarkan untuk input gambar walaupun website tidak
      * memakai atribut HTML `capture` (isCaptureEnabled hanya true kalau
