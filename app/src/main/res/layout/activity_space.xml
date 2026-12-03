@@ -23,10 +23,44 @@
         android:max="100"
         android:visibility="gone" />
 
-    <WebView
-        android:id="@+id/webview"
+    <!-- Wadah WebView: WebView dibuat dari kode (bukan dari XML) supaya bisa
+         dibuat ulang kalau proses render mati — lihat
+         SpaceActivity.recreateWebView (Fase 3). -->
+    <FrameLayout
+        android:id="@+id/webview_container"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1" />
+
+    <!-- Tampilan saat proses render WebView mati (crash / dimatikan sistem
+         karena RAM): pesan yang jelas + tombol muat ulang. Aplikasi tidak
+         ikut mati. -->
+    <LinearLayout
+        android:id="@+id/crash_view"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:gravity="center"
+        android:padding="24dp"
+        android:visibility="gone"
+        android:background="#FF1A1A2E">
+
+        <TextView
+            android:id="@+id/crash_message"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:textSize="16sp"
+            android:textColor="#FFFFFFFF" />
+
+        <Button
+            android:id="@+id/btn_reload"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Muat ulang" />
+
+    </LinearLayout>
 
 </LinearLayout>
