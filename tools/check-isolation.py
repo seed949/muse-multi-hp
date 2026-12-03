@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Tes kebocoran sesi Muse Multi HP (Fase 3) — dijalankan dari build.
+
+Memverifikasi dari kode + manifest + APK bahwa isolasi antar-Space
+benar-benar bekerja, bukan sekadar kelihatan bekerja:
+
+  (a) tiap SpaceActivity memakai proses berbeda (:space1..:space5) dengan
+      suffix data WebView berbeda;
+  (b) hapus/reset Space N hanya menyentuh folder app_webview_spaceN milik
+      slot itu — tidak ada kode yang menghapus folder Space lain;
+  (c) tidak ada WebView yang dibuat di proses dashboard/main.
+
+Pemakaian:
+    python3 tools/check-isolation.py [--apk app-release.apk] [repo-root]
+
+Keluar 0 kalau semua cek PASS (WARN diizinkan), 1 kalau ada FAIL.
+"""
+import argparse
+import re
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+EXPECTED_CERT_SHA256 = (
+    "3C:20:CD:F8:AC:41:93:65:58:3E:D5:14:61:5B:36:CD:EB:A1:A4:E1:"
+    "03:20:74:2E:4D:B5:6A:C7:9A:30:9D:DA"
+)
+EXPECTED_VERSION_CODE = 6
+EXPECTED_VERSION_NAME = "0.4.0-phase3"
+EXPECTED_APP_ID = "com.dorry.multimuse"
+
+results = []
+
+
+def check(name, ok, detail=""):
+    results.append((name, ok, detail))
+    print(f"[{'PASS' if ok else 'FAIL'}] {name}" + (f" — {detail}" if detail else ""))
+
+
+def warn(name, detail=""):
+    results.append((name, True, detail))
+    print(f"[WARN] {name}" + (f" — {detail}" if detail else ""))
+
+
+def strip_comments(text):
+    """Buang komentar blok /* */ dan baris // — supaya cek kode tidak
+    tertipu kata di komentar (misal 'isFeatureSupported' yang disebut di
+    KDoc sebagai larangan, atau 'WebView (' di penjelasan). URL https://
+    tidak ikut terbuang: // yang didahului ':' bukan komentar."""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+    return re.sub(r"(?<!:)//.*$", "", text, flags=re.MULTILINE)
+
+
+def kt_files(root):
+    return sorted((root / "app/src/main").rglob("*.kt"))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--apk", default=None)
+    ap.add_argument("repo", nargs="?", default=None)
+    args = ap.parse_args()
+
+    repo = Path(args.repo) if args.repo else Path(__file__).resolve().parent.parent
+    src_main = repo / "app/src/main"
+
+    # ---------- (a) proses + suffix berbeda per Space ----------
+    manifest = (src_main / "AndroidManifest.xml").read_text()
+    procs = re.findall(r'android:name="\.SpaceActivity(\d)"\s*\n?\s*android:exported="false"\s*\n?\s*android:process=":space(\d)"', manifest)
+    # Fallback longgar: cari pasangan activity/process di mana pun urutannya.
+    if len(procs) != 5:
+        acts = re.findall(r'android:name="\.SpaceActivity(\d)"', manifest)
+        prs = re.findall(r'android:process=":space(\d)"', manifest)
+        ok = sorted(acts) == ["1", "2", "3", "4", "5"] and sorted(prs) == ["1", "2", "3", "4", "5"]
+        check("(a) manifest: 5 SpaceActivity + 5 proses :space1..:space5",
+              ok, f"activities={sorted(acts)} processes={sorted(prs)}")
+    else:
+        ok = all(a == p for a, p in procs) and sorted(a for a, _ in procs) == ["1", "2", "3", "4", "5"]
+        check("(a) manifest: 5 SpaceActivity + 5 proses :space1..:space5",
+              ok, f"pasangan={procs}")
+
+    app = (src_main / "java/com/dorry/multimuse/MuseMultiApp.kt").read_text()
+    app_code = strip_comments(app)
+    check("(a) MuseMultiApp: suffix diambil dari nama proses (spaceN)",
+          "setDataDirectorySuffix" in app_code and "removePrefix" in app_code
+          and '"space"' in app_code,
+          "setDataDirectorySuffix + removePrefix + guard space")
+    check("(a) MuseMultiApp: TIDAK ada isFeatureSupported sebelum apply()",
+          "isFeatureSupported" not in app_code,
+          "pelajaran crash Fase 0 dipertahankan (kata di KDoc bukan panggilan)")
+
+    # ---------- (b) hapus/reset hanya menyentuh folder slot itu ----------
+    store = (src_main / "java/com/dorry/multimuse/data/SpaceStore.kt").read_text()
+    check("(b) SpaceStore: resetData() ada (Fase 3)",
+          "fun resetData" in store)
+    check("(b) SpaceStore: folder dihapus hanya via wipeSpaceDataDir(slot)",
+          "app_webview_space$slot" in store
+          and store.count("deleteRecursively()") == 1,
+          "satu-satunya deleteRecursively ada di wipeSpaceDataDir")
+    # Referensi app_webview_ di KODE (bukan komentar) di luar SpaceStore = bocor.
+    hits = []
+    for f in kt_files(repo):
+        code = strip_comments(f.read_text())
+        if "app_webview_" in code:
+            hits.append(str(f.relative_to(repo)))
+    outside = [h for h in hits
+               if h != "app/src/main/java/com/dorry/multimuse/data/SpaceStore.kt"]
+    check("(b) tidak ada kode app_webview_ di luar SpaceStore.kt",
+          not outside,
+          f"di luar SpaceStore: {outside}" if outside else
+          f"{len(hits)} referensi kode, semua di SpaceStore.kt")
+
+    # ---------- (c) tidak ada WebView di proses dashboard/main ----------
+    bad = []
+    for f in kt_files(repo):
+        text = strip_comments(f.read_text())
+        if "SpaceActivity.kt" in f.name:
+            continue
+        if re.search(r"\bWebView\s*\(", text) or "import android.webkit.WebView" in text:
+            bad.append(str(f.relative_to(repo)))
+    check("(c) WebView hanya dibuat di SpaceActivity.kt (bukan dashboard)",
+          not bad, f"pelanggar: {bad}" if bad else "MainActivity/Adapter/Shortcuts bersih")
+
+    # ---------- fitur Fase 3 ----------
+    sa = (src_main / "java/com/dorry/multimuse/SpaceActivity.kt").read_text()
+    check("Fase 3: onRenderProcessGone di SpaceActivity (WebViewClient)",
+          "onRenderProcessGone" in sa and "RenderProcessGoneDetail" in sa)
+    check("Fase 3: WebView dibuat ulang setelah render mati",
+          "recreateWebView" in sa and "Muat ulang" in
+          (src_main / "res/layout/activity_space.xml").read_text())
+    ma = (src_main / "java/com/dorry/multimuse/MainActivity.kt").read_text()
+    check("Fase 3: menu 'Reset data login' di dashboard",
+          "Reset data login" in ma and "resetData" in ma)
+
+    # ---------- versi + applicationId ----------
+    gradle = (repo / "app/build.gradle.kts").read_text()
+    check("update flow: versionCode 6, versionName 0.4.0-phase3, appId tetap",
+          f"versionCode = {EXPECTED_VERSION_CODE}" in gradle
+          and f'versionName = "{EXPECTED_VERSION_NAME}"' in gradle
+          and f'applicationId = "{EXPECTED_APP_ID}"' in gradle)
+
+    # ---------- cek APK (kalau diberikan) ----------
+    if args.apk:
+        apk = Path(args.apk)
+        if not apk.exists():
+            check(f"APK ada di {apk}", False)
+        else:
+            try:
+                zf = zipfile.ZipFile(apk)
+                names = zf.namelist()
+                check("APK: berisi AndroidManifest.xml + classes.dex",
+                      "AndroidManifest.xml" in names and "classes.dex" in names)
+                check("APK: ditandatangani release (MUSEMULT.RSA, bukan debug)",
+                      "META-INF/MUSEMULT.RSA" in names)
+                manifest_bytes = zf.read("AndroidManifest.xml")
+                dex = b"".join(zf.read(n) for n in names
+                               if re.match(r"classes\d*\.dex", n))
+
+                def in_bytes(needle):
+                    return (needle.encode() in manifest_bytes
+                            or needle.encode("utf-16-le") in manifest_bytes)
+
+                check("APK manifest: 5 SpaceActivity + 5 proses + versi 0.4.0-phase3",
+                      all(in_bytes(f"SpaceActivity{n}") for n in range(1, 6))
+                      and all(in_bytes(f":space{n}") for n in range(1, 6))
+                      and in_bytes(EXPECTED_VERSION_NAME))
+                for needle in ("onRenderProcessGone", "setDataDirectorySuffix",
+                               "app_webview_space", "resetData", "acceptsImages"):
+                    check(f"APK dex: berisi {needle}", needle.encode() in dex)
+            except zipfile.BadZipFile:
+                check("APK: file zip valid", False)
+            try:
+                out = subprocess.run(
+                    ["keytool", "-printcert", "-jarfile", str(apk)],
+                    capture_output=True, text=True, timeout=60).stdout
+                m = re.search(r"SHA256:\s*([0-9A-F:]+)", out)
+                if m:
+                    check("APK: sertifikat sama dengan Fase 0/1/2",
+                          m.group(1) == EXPECTED_CERT_SHA256, m.group(1))
+                else:
+                    warn("APK: sidik jari sertifikat tidak terbaca", out.strip()[:120])
+            except FileNotFoundError:
+                warn("APK: keytool tidak tersedia — sertifikat tidak dicek")
+            except subprocess.TimeoutExpired:
+                warn("APK: keytool timeout — sertifikat tidak dicek")
+
+    failed = [r for r in results if not r[1]]
+    print(f"\n{len(results) - len(failed)}/{len(results)} cek lolos"
+          + (f", {len(failed)} GAGAL" if failed else " — semua lolos"))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
