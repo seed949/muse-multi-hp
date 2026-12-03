@@ -122,10 +122,47 @@ object SpaceStore {
      */
     fun delete(context: Context, space: Space) {
         killSpaceProcess(context, space.slot)
-        val dir = File(context.dataDir, "app_webview_space${space.slot}")
-        if (dir.exists()) dir.deleteRecursively()
+        wipeSpaceDataDir(context, space.slot)
+        clearLastUrl(context, space.slot)
         val spaces = load(context).filter { it.id != space.id }
         save(context, spaces)
+    }
+
+    /**
+     * Reset data login satu Space SAJA (Fase 3): matikan proses :spaceN lalu
+     * hapus folder data WebView proses itu. Space TETAP ada di daftar — buka
+     * lagi = minta login. Folder proses lain tidak pernah disentuh.
+     */
+    fun resetData(context: Context, space: Space) {
+        killSpaceProcess(context, space.slot)
+        wipeSpaceDataDir(context, space.slot)
+        clearLastUrl(context, space.slot)
+    }
+
+    /**
+     * Hapus folder data WebView milik SATU slot saja. Satu-satunya tempat di
+     * aplikasi yang menghapus folder app_webview_* — nama folder selalu
+     * dibangun dari slot yang diminta (app_webview_spaceN), tidak pernah
+     * dari daftar atau dari input lain. Inilah yang dites check-isolation.
+     */
+    private fun wipeSpaceDataDir(context: Context, slot: Int) {
+        val dir = File(context.dataDir, "app_webview_space$slot")
+        if (dir.exists()) dir.deleteRecursively()
+    }
+
+    /** Halaman terakhir Space ini (dipulihkan saat buka ulang Space). */
+    fun saveLastUrl(context: Context, slot: Int, url: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString("last_url_$slot", url).apply()
+    }
+
+    fun loadLastUrl(context: Context, slot: Int): String? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("last_url_$slot", null)
+
+    private fun clearLastUrl(context: Context, slot: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().remove("last_url_$slot").apply()
     }
 
     private fun killSpaceProcess(context: Context, slot: Int) {
@@ -147,3 +184,4 @@ object SpaceStore {
         return "https://$t"
     }
 }
+
