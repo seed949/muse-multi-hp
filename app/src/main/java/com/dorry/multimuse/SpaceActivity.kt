@@ -60,6 +60,11 @@ import java.util.Locale
  * WebView tanpa buka kunci. Ini juga menutup celah shortcut aplikasi:
  * shortcut mengarah ke SpaceActivity, dan gerbang di sini melempar ke
  * layar kunci dulu.
+ *
+ * v2 (buka tautan dari aplikasi lain): Space ini bisa dibuka dengan
+ * EXTRA_OPEN_URL — tautan itu dimuat ganti halaman terakhir. launchMode
+ * singleTask + onNewIntent: kalau Space ini sudah terbuka, tautan baru
+ * dimuat di WebView yang sudah ada, bukan membuka duplikat.
  */
 open class SpaceActivity : Activity() {
 
@@ -92,6 +97,16 @@ open class SpaceActivity : Activity() {
         private const val REQ_CAMERA_FOR_CHOOSER = 1002
         private const val REQ_WEB_PERMISSION = 1003
         private const val REQ_GEOLOCATION = 1004
+
+        /** Extra intent: URL web yang harus dimuat saat Space dibuka
+         *  (v2 — tautan dari aplikasi lain via OpenLinkActivity).
+         *  Hanya http/https yang diterima; yang lain diabaikan. */
+        const val EXTRA_OPEN_URL = "open_url"
+
+        private fun isWebUrl(url: String): Boolean {
+            val t = url.trim()
+            return t.startsWith("http://") || t.startsWith("https://")
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -132,9 +147,34 @@ open class SpaceActivity : Activity() {
 
         // Pulihkan halaman terakhir Space ini (kalau proses Space mati karena
         // RAM, buka ulang kembali ke halaman itu); kalau belum ada, home URL.
-        lastUrl = SpaceStore.loadLastUrl(this, slot) ?: space.homeUrl
+        // v2 — tautan dari aplikasi lain (EXTRA_OPEN_URL) menang atas
+        // halaman terakhir: Space ini dibuka memang untuk tautan itu.
+        val openUrl = intent.getStringExtra(EXTRA_OPEN_URL)?.takeIf { isWebUrl(it) }
+        lastUrl = openUrl ?: (SpaceStore.loadLastUrl(this, slot) ?: space.homeUrl)
+        if (openUrl != null) SpaceStore.saveLastUrl(this, slot, openUrl)
         webView = createWebView()
         webView.loadUrl(lastUrl)
+    }
+
+    /**
+     * Space ini sudah terbuka (launchMode singleTask) dan ada tautan baru
+     * yang harus dimuat di sini — muat di WebView yang sudah ada, jangan
+     * buka duplikat. Dipanggil saat OpenLinkActivity / dashboard / shortcut
+     * membuka Space yang sedang hidup. Gerbang kunci tetap lewat onResume.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val openUrl = intent.getStringExtra(EXTRA_OPEN_URL)?.takeIf { isWebUrl(it) } ?: return
+        lastUrl = openUrl
+        SpaceStore.saveLastUrl(this, slot, openUrl)
+        if (::webView.isInitialized) {
+            if (crashView.visibility == View.VISIBLE) {
+                recreateWebView()
+            } else {
+                webView.loadUrl(openUrl)
+            }
+        }
     }
 
     override fun onResume() {

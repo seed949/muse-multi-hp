@@ -42,42 +42,75 @@
             android:name=".LockActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden" />
+        <!-- v2: buka tautan dari aplikasi lain ke Space tertentu.
+             Activity ini yang ditawarkan Android saat Seed mengetuk tautan
+             di WhatsApp/Telegram/browser lalu memilih "Muse Multi HP".
+             ACTION_VIEW (http/https, bisa dipilih sebagai browser) +
+             ACTION_SEND (teks berisi tautan). TANPA autoVerify — aplikasi
+             tidak mengklaim domain tertentu, hanya muncul di pemilih.
+             launchMode singleTask: satu tautan = satu pemilih Space.
+             TIDAK PERNAH membuat WebView — hanya dialog pemilih Space. -->
+        <activity
+            android:name=".OpenLinkActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <!-- Tiap Space jalan di prosesnya sendiri dengan folder data WebView
              sendiri (suffix spaceN). Jangan ubah jumlah/nama proses tanpa
              mengubah SpaceStore.MAX_SPACES + SpaceActivity1..7. -->
         <activity
             android:name=".SpaceActivity1"
             android:exported="false"
+            android:launchMode="singleTask"
             android:process=":space1"
             android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity
             android:name=".SpaceActivity2"
             android:exported="false"
+            android:launchMode="singleTask"
             android:process=":space2"
             android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity
             android:name=".SpaceActivity3"
             android:exported="false"
+            android:launchMode="singleTask"
             android:process=":space3"
             android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity
             android:name=".SpaceActivity4"
             android:exported="false"
+            android:launchMode="singleTask"
             android:process=":space4"
             android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity
             android:name=".SpaceActivity5"
             android:exported="false"
+            android:launchMode="singleTask"
             android:process=":space5"
             android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity
             android:name=".SpaceActivity6"
             android:exported="false"
+            android:launchMode="singleTask"
             android:process=":space6"
             android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity
             android:name=".SpaceActivity7"
             android:exported="false"
+            android:launchMode="singleTask"
             android:process=":space7"
             android:configChanges="orientation|screenSize|keyboardHidden" />
         <!-- FileProvider untuk foto jepretan kamera saat upload file. -->

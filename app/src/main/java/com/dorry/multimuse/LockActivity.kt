@@ -46,8 +46,11 @@ class LockActivity : FragmentActivity() {
     companion object {
         const val TARGET_MAIN = "main"
         const val TARGET_SPACE = "space"
+        const val TARGET_OPEN_LINK = "open_link"
         private const val EXTRA_TARGET = "lock_target"
         private const val EXTRA_SLOT = "lock_slot"
+        /** URL tautan yang sedang dibuka (hanya untuk TARGET_OPEN_LINK). */
+        const val EXTRA_URL = "open_link_url"
 
         fun intentFor(context: Context, target: String, slot: Int): Intent =
             Intent(context, LockActivity::class.java).apply {
@@ -66,6 +69,8 @@ class LockActivity : FragmentActivity() {
 
     private var target: String = TARGET_MAIN
     private var slot: Int = 0
+    /** URL tautan yang sedang dibuka (hanya untuk TARGET_OPEN_LINK). */
+    private var openUrl: String? = null
     private val entered = StringBuilder()
     private lateinit var dotsView: TextView
     private lateinit var messageView: TextView
@@ -82,6 +87,7 @@ class LockActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         target = intent.getStringExtra(EXTRA_TARGET) ?: TARGET_MAIN
         slot = intent.getIntExtra(EXTRA_SLOT, 0)
+        openUrl = intent.getStringExtra(EXTRA_URL)
 
         // Pertahanan: kalau kunci nonaktif atau sesi masih berlaku (mis.
         // layar kunci terlanjur dibuka dua kali), langsung terus — jangan
@@ -335,13 +341,22 @@ class LockActivity : FragmentActivity() {
         }
     }
 
-    /** Kunci terbuka: tandai sesi, lalu terus ke tujuan (dashboard atau
-     *  Space yang diminta). Sesi login Space TIDAK disentuh — hanya
-     *  tampilannya yang tadi dihalangi. */
+    /** Kunci terbuka: tandai sesi, lalu terus ke tujuan (dashboard,
+     *  Space yang diminta, atau pemilih Space untuk tautan yang sedang
+     *  dibuka). Sesi login Space TIDAK disentuh — hanya tampilannya
+     *  yang tadi dihalangi. */
     private fun proceed() {
         if (isFinishing) return
         LockStore.unlock(this)
-        if (target == TARGET_SPACE && slot in 1..SpaceStore.MAX_SPACES) {
+        if (target == TARGET_OPEN_LINK) {
+            // Tautan dari aplikasi lain: kembali ke pemilih Space dengan
+            // URL yang sama (OpenLinkActivity singleTask — instance yang
+            // tadi menutup diri diganti instance baru).
+            val url = openUrl
+            if (!url.isNullOrBlank() && OpenLinkActivity.isWebUrl(url)) {
+                startActivity(OpenLinkActivity.intentFor(this, url))
+            }
+        } else if (target == TARGET_SPACE && slot in 1..SpaceStore.MAX_SPACES) {
             SpaceStore.bySlot(this, slot)?.let { space ->
                 startActivity(Shortcuts.spaceIntent(this, space))
             }

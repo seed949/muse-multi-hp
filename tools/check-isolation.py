@@ -26,8 +26,8 @@ EXPECTED_CERT_SHA256 = (
     "3C:20:CD:F8:AC:41:93:65:58:3E:D5:14:61:5B:36:CD:EB:A1:A4:E1:"
     "03:20:74:2E:4D:B5:6A:C7:9A:30:9D:DA"
 )
-EXPECTED_VERSION_CODE = 11
-EXPECTED_VERSION_NAME = "0.7.0-v2-slots"
+EXPECTED_VERSION_CODE = 12
+EXPECTED_VERSION_NAME = "0.8.0-v2-openlink"
 EXPECTED_APP_ID = "com.dorry.multimuse"
 
 results = []
@@ -209,9 +209,51 @@ def main():
           "slot 6/7 masuk shortcut kalau sistem mengizinkan (biasanya 5); "
           "sisanya dibuka dari dashboard")
 
+    # ---------- fitur v2: buka tautan dari aplikasi lain ----------
+    open_link = (src_main / "java/com/dorry/multimuse/OpenLinkActivity.kt").read_text()
+    open_link_code = strip_comments(open_link)
+    check("v2: OpenLinkActivity ada — terima VIEW (http/https) + SEND (teks)",
+          "ACTION_VIEW" in open_link_code and "ACTION_SEND" in open_link_code
+          and "extractUrl" in open_link_code,
+          "VIEW dari data Uri, SEND dari URL pertama di teks yang dibagikan")
+    check("v2: OpenLinkActivity hanya terima http/https (skema lain ditolak)",
+          "isWebUrl" in open_link_code
+          and 'startsWith("http://")' in open_link_code
+          and 'startsWith("https://")' in open_link_code,
+          "tautan non-http/https tidak pernah sampai ke WebView")
+    check("v2: pemilih Space tampil setiap kali (nama + warna, tanpa default)",
+          "Buka tautan di Space mana?" in open_link
+          and "showSpacePicker" in open_link_code,
+          "Seed memilih eksplisit — tidak langsung buka di Space terakhir")
+    check("v2: OpenLinkActivity gerbang kunci (tanpa jalan pintas)",
+          "LockStore.needsLock" in open_link_code
+          and "TARGET_OPEN_LINK" in open_link_code,
+          "kunci aktif + lewat jeda = layar kunci dulu, baru pemilih Space")
+    check("v2: LockActivity teruskan tautan setelah buka kunci (TARGET_OPEN_LINK)",
+          "TARGET_OPEN_LINK" in lock_act and "EXTRA_URL" in lock_act
+          and "OpenLinkActivity.intentFor" in lock_act,
+          "proceed() meluncurkan OpenLinkActivity lagi dengan URL yang sama")
+    check("v2: SpaceActivity terima EXTRA_OPEN_URL + onNewIntent (anti-duplikat)",
+          'EXTRA_OPEN_URL = "open_url"' in sa
+          and "onNewIntent" in sa
+          and "isWebUrl" in sa,
+          "tautan baru dimuat di WebView yang sudah ada, bukan duplikat")
+    check("v2: manifest — OpenLinkActivity exported + intent filter tautan",
+          'android:name=".OpenLinkActivity"' in manifest
+          and "android.intent.action.VIEW" in manifest
+          and "android.intent.category.BROWSABLE" in manifest
+          and "android.intent.action.SEND" in manifest
+          and 'android:scheme="http"' in manifest
+          and 'android:scheme="https"' in manifest
+          and 'android:mimeType="text/plain"' in manifest,
+          "muncul di pemilih saat buka tautan dari WhatsApp/Telegram/browser")
+    check("v2: manifest — 7 SpaceActivity launchMode singleTask",
+          manifest.count('android:launchMode="singleTask"') == 8,
+          "7 SpaceActivity + OpenLinkActivity singleTask (anti-duplikat)")
+
     # ---------- versi + applicationId ----------
     gradle = (repo / "app/build.gradle.kts").read_text()
-    check("update flow: versionCode 11, versionName 0.7.0-v2-slots, appId tetap",
+    check("update flow: versionCode 12, versionName 0.8.0-v2-openlink, appId tetap",
           f"versionCode = {EXPECTED_VERSION_CODE}" in gradle
           and f'versionName = "{EXPECTED_VERSION_NAME}"' in gradle
           and f'applicationId = "{EXPECTED_APP_ID}"' in gradle)
@@ -237,15 +279,19 @@ def main():
                     return (needle.encode() in manifest_bytes
                             or needle.encode("utf-16-le") in manifest_bytes)
 
-                check("APK manifest: 7 SpaceActivity + 7 proses + versi 0.7.0-v2-slots",
+                check("APK manifest: 7 SpaceActivity + 7 proses + versi 0.8.0-v2-openlink + OpenLinkActivity",
                       all(in_bytes(f"SpaceActivity{n}") for n in range(1, 8))
                       and all(in_bytes(f":space{n}") for n in range(1, 8))
                       and in_bytes(EXPECTED_VERSION_NAME)
-                      and in_bytes("LockActivity"))
+                      and in_bytes("LockActivity")
+                      and in_bytes("OpenLinkActivity")
+                      and in_bytes("android.intent.action.VIEW")
+                      and in_bytes("android.intent.action.SEND"))
                 for needle in ("onRenderProcessGone", "setDataDirectorySuffix",
                                "app_webview_space", "resetData", "acceptsImages",
                                "LockActivity", "LockStore", "BiometricPrompt",
-                               "SHA-256", "SpaceBackup"):
+                               "SHA-256", "SpaceBackup", "OpenLinkActivity",
+                               "open_url", "Buka tautan di Space mana?"):
                     check(f"APK dex: berisi {needle}", needle.encode() in dex)
             except zipfile.BadZipFile:
                 check("APK: file zip valid", False)
