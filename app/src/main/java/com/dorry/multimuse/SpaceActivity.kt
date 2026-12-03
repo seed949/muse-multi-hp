@@ -49,6 +49,10 @@ import java.util.Locale
  * RAM), aplikasi TIDAK ikut mati — tampilkan pesan + tombol "Muat ulang"
  * (WebViewClient.onRenderProcessGone + buat ulang WebView). Halaman terakhir
  * diingat per Space supaya buka ulang Space memulihkan halaman itu.
+ *
+ * Perbaikan Fase 3: tombol "Kembali ke Muse" di bilah atas — muat URL home
+ * Space ini (berguna setelah buka tautan/web dari chat). Tombol Back HP
+ * mundur satu halaman dulu (canGoBack), baru menutup Space.
  */
 open class SpaceActivity : Activity() {
 
@@ -107,7 +111,8 @@ open class SpaceActivity : Activity() {
         setContentView(R.layout.activity_space)
         val titleView = findViewById<TextView>(R.id.space_title)
         titleView.text = space.name
-        titleView.setBackgroundColor(space.color)
+        findViewById<View>(R.id.space_topbar).setBackgroundColor(space.color)
+        findViewById<Button>(R.id.btn_home).setOnClickListener { goHome() }
         progressBar = findViewById(R.id.space_progress)
         webViewContainer = findViewById(R.id.webview_container)
         crashView = findViewById(R.id.crash_view)
@@ -278,6 +283,23 @@ open class SpaceActivity : Activity() {
         webView = createWebView()
         webViewContainer.visibility = View.VISIBLE
         webView.loadUrl(lastUrl)
+    }
+
+    /**
+     * Tombol "Kembali ke Muse" di bilah atas: muat URL home Space ini.
+     * lastUrl ikut disimpan sebagai home supaya buka ulang Space kembali ke
+     * Muse, bukan ke halaman web tadi. Kalau WebView sedang mati (layar
+     * crash tampil), buat ulang WebView dulu — recreateWebView memuat lastUrl
+     * (yang sudah diubah ke home).
+     */
+    private fun goHome() {
+        lastUrl = space.homeUrl
+        SpaceStore.saveLastUrl(this, slot, space.homeUrl)
+        if (crashView.visibility == View.VISIBLE) {
+            recreateWebView()
+        } else {
+            webView.loadUrl(space.homeUrl)
+        }
     }
 
     // ================= Upload file =================

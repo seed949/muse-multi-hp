@@ -5,15 +5,47 @@
     android:orientation="vertical"
     android:fitsSystemWindows="true">
 
-    <TextView
-        android:id="@+id/space_title"
+    <!-- Bilah atas Space: judul + tombol "Kembali ke Muse" (selalu terlihat).
+         Tombol ini ada karena Seed: waktu buka tautan/web di Space, tidak ada
+         cara kembali ke Muse. Ketuk tombol = muat URL home Space ini.
+         Latar bilah = warna Space (diatur dari kode). -->
+    <LinearLayout
+        android:id="@+id/space_topbar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:padding="12dp"
-        android:textSize="16sp"
-        android:textStyle="bold"
-        android:textColor="#FFFFFFFF"
-        android:background="#FF1A1A2E" />
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="12dp"
+        android:paddingEnd="8dp"
+        android:background="#FF1A1A2E">
+
+        <TextView
+            android:id="@+id/space_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:paddingTop="12dp"
+            android:paddingBottom="12dp"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="#FFFFFFFF" />
+
+        <Button
+            android:id="@+id/btn_home"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="0dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp"
+            android:text="Kembali ke Muse"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:textColor="#FF1A1A2E"
+            android:backgroundTint="#FFFFFFFF" />
+
+    </LinearLayout>
 
     <ProgressBar
         android:id="@+id/space_progress"
