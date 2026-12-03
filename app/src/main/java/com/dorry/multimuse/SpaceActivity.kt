@@ -10,6 +10,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.view.View
 import android.webkit.CookieManager
@@ -65,6 +67,15 @@ import java.util.Locale
  * EXTRA_OPEN_URL — tautan itu dimuat ganti halaman terakhir. launchMode
  * singleTask + onNewIntent: kalau Space ini sudah terbuka, tautan baru
  * dimuat di WebView yang sudah ada, bukan membuka duplikat.
+ *
+ * v2 (notifikasi per Space): saat Space ini di latar belakang (prosesnya
+ * masih hidup), perubahan judul halaman (onReceivedTitle) + cek berkala
+ * indikator generik di DOM memicu satu notifikasi lokal lewat
+ * SpaceNotifier — satu channel per slot, tanpa group, jadi kartu
+ * notifikasi tiap Space terpisah dan berlabel nama Space-nya. BUKAN push
+ * dari server (WebView tidak bisa menerima push — lihat SpaceNotifier.kt).
+ * Hanya jalan selama proses Space hidup; kalau Space ditutup, tidak ada
+ * notifikasi sampai dibuka lagi.
  */
 open class SpaceActivity : Activity() {
 
@@ -92,11 +103,41 @@ open class SpaceActivity : Activity() {
     private var pendingGeolocationOrigin: String? = null
     private var pendingGeolocationCallback: GeolocationPermissions.Callback? = null
 
+    // --- Notifikasi per Space (v2, item 5) ---
+    /** True saat Space ini sedang tampil di depan (bukan di latar belakang). */
+    private var isForeground = false
+    /** Judul halaman terakhir yang terlihat — dipakai untuk deteksi perubahan. */
+    private var lastSeenTitle: String? = null
+    /** Jumlah indikator generik terakhir — naik = ada aktivitas baru. */
+    private var lastBadgeCount = 0
+    private val notifHandler = Handler(Looper.getMainLooper())
+    private val notifChecker = object : Runnable {
+        override fun run() {
+            checkBadges()
+            notifHandler.postDelayed(this, NOTIF_CHECK_INTERVAL_MS)
+        }
+    }
+
     companion object {
         private const val REQ_FILE_CHOOSER = 1001
         private const val REQ_CAMERA_FOR_CHOOSER = 1002
         private const val REQ_WEB_PERMISSION = 1003
         private const val REQ_GEOLOCATION = 1004
+
+        /** Jeda cek berkala indikator di DOM (60 detik — ringan, bukan polling server). */
+        private const val NOTIF_CHECK_INTERVAL_MS = 60_000L
+
+        /**
+         * Probe DOM generik: hitung elemen yang MENYERUPAI indikator belum
+         * dibaca (aria-label "unread", atribut data-unread, class badge).
+         * Ini sinyal best-effort — struktur DOM muse.ai bisa berubah
+         * sewaktu-waktu tanpa pemberitahuan, dan probe ini tidak pernah
+         * mengklaim isi apa yang berubah. Hasil -1 = JS gagal, abaikan.
+         */
+        private const val JS_BADGE_PROBE =
+            "(function(){try{return document.querySelectorAll(" +
+                "'[aria-label*=\"unread\" i],[data-unread],.unread-badge,[class*=\"unread-badge\"]')" +
+                ".length}catch(e){return -1}})()"
 
         /** Extra intent: URL web yang harus dimuat saat Space dibuka
          *  (v2 — tautan dari aplikasi lain via OpenLinkActivity).
@@ -154,6 +195,9 @@ open class SpaceActivity : Activity() {
         if (openUrl != null) SpaceStore.saveLastUrl(this, slot, openUrl)
         webView = createWebView()
         webView.loadUrl(lastUrl)
+        // Notifikasi per Space (v2): mulai cek berkala indikator di DOM.
+        // Berhenti di onDestroy; tidak ada service yang jalan terus.
+        notifHandler.postDelayed(notifChecker, NOTIF_CHECK_INTERVAL_MS)
     }
 
     /**
@@ -179,6 +223,7 @@ open class SpaceActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        isForeground = true
         // Kembali dari background / layar kunci lain: kalau sesi kunci sudah
         // kedaluwarsa (tidak dipakai 3 menit), kunci lagi.
         if (isFinishing) return
@@ -186,6 +231,7 @@ open class SpaceActivity : Activity() {
     }
 
     override fun onPause() {
+        isForeground = false
         // Space ditinggalkan — perbarui "terakhir dipakai" supaya sesi kunci
         // tidak kedaluwarsa di tengah pemakaian.
         LockStore.touchSession(this)
@@ -262,6 +308,15 @@ open class SpaceActivity : Activity() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
                 progressBar.progress = newProgress
                 progressBar.visibility = if (newProgress < 100) View.VISIBLE else View.GONE
+            }
+
+            /**
+             * Judul halaman berubah — sinyal utama "ada aktivitas" di
+             * halaman (v2: notifikasi per Space). Judul awal saat halaman
+             * pertama dimuat hanya dicatat, tidak memicu notifikasi.
+             */
+            override fun onReceivedTitle(view: WebView, title: String?) {
+                onPageTitleChanged(title)
             }
 
             // ---- Upload file ----
@@ -382,6 +437,66 @@ open class SpaceActivity : Activity() {
             recreateWebView()
         } else {
             webView.loadUrl(space.homeUrl)
+        }
+    }
+
+    // ================= Notifikasi per Space (v2, item 5) =================
+    //
+    // BUKAN push dari server — lihat SpaceNotifier.kt untuk hasil
+    // penyelidikan lengkapnya. Ringkasnya: WebView tidak bisa menerima
+    // push (Push API + Notifications API dimatikan Chromium), dan kita
+    // tidak punya server/FCM. Yang ada di sini: pantau perubahan halaman
+    // SELAMA proses Space masih hidup di latar belakang, lalu tampilkan
+    // satu notifikasi lokal. Kalau Space sudah ditutup/dimatikan sistem,
+    // tidak ada yang memantau — tidak ada notifikasi sampai dibuka lagi.
+
+    /** Judul halaman berubah — catat, dan beri tahu kalau Space sedang di latar belakang. */
+    private fun onPageTitleChanged(title: String?) {
+        val t = title?.trim().orEmpty()
+        if (t.isEmpty()) return
+        val changed = t != lastSeenTitle
+        lastSeenTitle = t
+        if (!changed) return
+        maybeNotify()
+    }
+
+    /** Cek berkala (60 detik): hitung indikator generik di DOM. */
+    private fun checkBadges() {
+        if (!::webView.isInitialized) return
+        if (crashView.visibility == View.VISIBLE) return
+        if (!isMusePage()) return
+        try {
+            webView.evaluateJavascript(JS_BADGE_PROBE) { raw ->
+                val count = raw?.trim()?.toIntOrNull() ?: return@evaluateJavascript
+                if (count < 0) return@evaluateJavascript
+                val increased = count > lastBadgeCount
+                lastBadgeCount = count
+                if (increased) maybeNotify()
+            }
+        } catch (e: Exception) {
+            // WebView sedang mati / tidak bisa dievaluasi — diam saja.
+        }
+    }
+
+    /**
+     * Tampilkan notifikasi lokal kalau Space ini sedang di latar belakang
+     * dan halamannya masih muse.ai. Di depan (isForeground) tidak perlu —
+     * Seed sudah melihat sendiri halamannya.
+     */
+    private fun maybeNotify() {
+        if (isForeground) return
+        if (!isMusePage()) return
+        if (!::space.isInitialized) return
+        SpaceNotifier.notifyChange(this, space)
+    }
+
+    /** True kalau halaman terakhir Space ini masih di muse.ai (bukan tautan luar). */
+    private fun isMusePage(): Boolean {
+        return try {
+            val host = Uri.parse(lastUrl).host?.lowercase(Locale.ROOT) ?: return false
+            host == "muse.ai" || host.endsWith(".muse.ai")
+        } catch (e: Exception) {
+            false
         }
     }
 
@@ -584,6 +699,8 @@ open class SpaceActivity : Activity() {
     }
 
     override fun onDestroy() {
+        // Berhenti cek berkala notifikasi — tidak ada yang jalan setelah Space mati.
+        notifHandler.removeCallbacks(notifChecker)
         // Jangan gantung callback kalau activity mati.
         filePathCallback?.onReceiveValue(null)
         filePathCallback = null

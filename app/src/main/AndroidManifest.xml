@@ -13,6 +13,11 @@
     <!-- v2: kunci PIN / biometrik (BiometricPrompt). Izin normal — diberikan
          saat install, tidak perlu dialog runtime. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- v2: notifikasi lokal per Space (POST_NOTIFICATIONS, Android 13+).
+         Hanya dipakai setelah Seed menyetujui dialog di dashboard.
+         WebView tidak bisa menerima push, jadi ini notifikasi lokal saat
+         Space masih berjalan di latar belakang — bukan push dari server. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <uses-feature
         android:name="android.hardware.camera"

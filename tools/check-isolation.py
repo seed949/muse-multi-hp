@@ -26,8 +26,8 @@ EXPECTED_CERT_SHA256 = (
     "3C:20:CD:F8:AC:41:93:65:58:3E:D5:14:61:5B:36:CD:EB:A1:A4:E1:"
     "03:20:74:2E:4D:B5:6A:C7:9A:30:9D:DA"
 )
-EXPECTED_VERSION_CODE = 12
-EXPECTED_VERSION_NAME = "0.8.0-v2-openlink"
+EXPECTED_VERSION_CODE = 13
+EXPECTED_VERSION_NAME = "0.9.0-v2-notif"
 EXPECTED_APP_ID = "com.dorry.multimuse"
 
 results = []
@@ -251,9 +251,66 @@ def main():
           manifest.count('android:launchMode="singleTask"') == 8,
           "7 SpaceActivity + OpenLinkActivity singleTask (anti-duplikat)")
 
+    # ---------- fitur v2: notifikasi per Space (lokal, BUKAN push) ----------
+    # Hasil penyelidikan (lihat SpaceNotifier.kt): WebView tidak bisa
+    # menerima push (Push API + Notifications API dimatikan Chromium) dan
+    # tidak ada server/FCM — jadi yang dibangun HANYA notifikasi lokal saat
+    # proses Space masih hidup di latar belakang. Cek di sini memastikan
+    # tidak ada yang memalsukan push dan batasannya tertulis di kode.
+    notifier = (src_main / "java/com/dorry/multimuse/SpaceNotifier.kt").read_text()
+    notifier_code = strip_comments(notifier)
+    check("v2: SpaceNotifier ada — satu channel + satu ID notifikasi per slot",
+          "fun channelId" in notifier_code and '"space_$slot"' in notifier_code
+          and "fun notificationId" in notifier_code and "1000 + slot" in notifier_code,
+          "channelId space_N, notificationId 1000+slot (Space menimpa notif lamanya)")
+    check("v2: kartu notifikasi terpisah — TANPA group key / grup ringkasan",
+          "setGroup" not in notifier_code
+          and "NotificationChannelGroup" not in notifier_code
+          and "setGroupSummary" not in notifier_code,
+          "tanpa group: kartu tiap Space terpisah berlabel nama Space, tidak menumpuk")
+    check("v2: warna profil Space dipakai — setColor + ikon besar lingkaran",
+          "setColor(space.color)" in notifier_code
+          and "setLargeIcon" in notifier_code
+          and "makeLargeIcon" in notifier_code
+          and "drawCircle" in notifier_code,
+          "aksen + lingkaran warna Space dengan huruf Space (teal/violet/dst.)")
+    check("v2: BUKAN push — tanpa FCM/Firebase di kode maupun dependency",
+          "Firebase" not in notifier_code and "FCM" not in notifier_code
+          and "firebase" not in (repo / "app/build.gradle.kts").read_text().lower()
+          and not any("Firebase" in f.read_text() for f in kt_files(repo)),
+          "tidak ada server push; hanya NotificationManager lokal")
+    check("v2: SpaceNotifier tidak membuat WebView",
+          "WebView" not in notifier_code,
+          "hanya NotificationManager + PendingIntent ke SpaceActivity")
+    check("v2: teks notifikasi generik — tidak ada klaim yang tak terbukti",
+          "Ada perubahan di" in notifier
+          and "pesan baru" not in notifier_code.lower(),
+          "teks 'Ada perubahan di ...' — bukan klaim balasan baru")
+    check("v2: SpaceActivity pantau judul (onReceivedTitle) + cek DOM berkala",
+          "onReceivedTitle" in sa
+          and "NOTIF_CHECK_INTERVAL_MS" in sa
+          and "JS_BADGE_PROBE" in sa
+          and "evaluateJavascript" in sa,
+          "judul via onReceivedTitle, indikator generik via evaluateJavascript 60 detik")
+    check("v2: notifikasi hanya saat di latar belakang + masih di muse.ai",
+          "maybeNotify" in sa
+          and "isForeground" in sa
+          and "isMusePage" in sa
+          and '"muse.ai"' in sa,
+          "foreground tidak perlu notifikasi; tautan luar tidak dipantau")
+    check("v2: manifest — izin POST_NOTIFICATIONS (Android 13+)",
+          "android.permission.POST_NOTIFICATIONS" in manifest,
+          "izin runtime, diminta dengan penjelasan dulu di dashboard")
+    check("v2: MainActivity minta izin SEKALI dengan penjelasan + batasan",
+          "Notifikasi per Space?" in ma
+          and "POST_NOTIFICATIONS" in ma
+          and "notif_permission_asked" in ma
+          and "REQ_NOTIFICATIONS" in ma,
+          "dialog penjelasan dulu, 'Nanti saja' = tidak ditanya lagi")
+
     # ---------- versi + applicationId ----------
     gradle = (repo / "app/build.gradle.kts").read_text()
-    check("update flow: versionCode 12, versionName 0.8.0-v2-openlink, appId tetap",
+    check("update flow: versionCode 13, versionName 0.9.0-v2-notif, appId tetap",
           f"versionCode = {EXPECTED_VERSION_CODE}" in gradle
           and f'versionName = "{EXPECTED_VERSION_NAME}"' in gradle
           and f'applicationId = "{EXPECTED_APP_ID}"' in gradle)
@@ -279,19 +336,21 @@ def main():
                     return (needle.encode() in manifest_bytes
                             or needle.encode("utf-16-le") in manifest_bytes)
 
-                check("APK manifest: 7 SpaceActivity + 7 proses + versi 0.8.0-v2-openlink + OpenLinkActivity",
+                check("APK manifest: 7 SpaceActivity + 7 proses + versi 0.9.0-v2-notif + OpenLinkActivity + izin notifikasi",
                       all(in_bytes(f"SpaceActivity{n}") for n in range(1, 8))
                       and all(in_bytes(f":space{n}") for n in range(1, 8))
                       and in_bytes(EXPECTED_VERSION_NAME)
                       and in_bytes("LockActivity")
                       and in_bytes("OpenLinkActivity")
                       and in_bytes("android.intent.action.VIEW")
-                      and in_bytes("android.intent.action.SEND"))
+                      and in_bytes("android.intent.action.SEND")
+                      and in_bytes("android.permission.POST_NOTIFICATIONS"))
                 for needle in ("onRenderProcessGone", "setDataDirectorySuffix",
                                "app_webview_space", "resetData", "acceptsImages",
                                "LockActivity", "LockStore", "BiometricPrompt",
                                "SHA-256", "SpaceBackup", "OpenLinkActivity",
-                               "open_url", "Buka tautan di Space mana?"):
+                               "open_url", "Buka tautan di Space mana?",
+                               "SpaceNotifier", "Ada perubahan di"):
                     check(f"APK dex: berisi {needle}", needle.encode() in dex)
             except zipfile.BadZipFile:
                 check("APK: file zip valid", False)

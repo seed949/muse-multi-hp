@@ -1,13 +1,16 @@
 package com.dorry.multimuse
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.InputFilter
@@ -23,6 +26,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.dorry.multimuse.data.Space
@@ -47,6 +51,7 @@ class MainActivity : Activity() {
     companion object {
         private const val REQ_CREATE_BACKUP = 2001
         private const val REQ_OPEN_BACKUP = 2002
+        private const val REQ_NOTIFICATIONS = 2003
     }
 
     private lateinit var adapter: SpaceAdapter
@@ -82,6 +87,7 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btn_restore).setOnClickListener { launchRestorePicker() }
         refreshEmptyState()
         Shortcuts.refresh(this)
+        maybeAskNotificationPermission()
     }
 
     override fun onResume() {
@@ -137,6 +143,54 @@ class MainActivity : Activity() {
             if (spaces.isEmpty()) View.VISIBLE else View.GONE
         findViewById<Button>(R.id.btn_add_space).isEnabled =
             spaces.size < SpaceStore.MAX_SPACES
+    }
+
+    // ================= Notifikasi per Space (v2, item 5) =================
+    //
+    // Minta izin notifikasi (Android 13+) — SEKALI saja, dengan penjelasan
+    // dulu, saat pertama kali dashboard dibuka setelah update ini. Kalau
+    // Seed menolak, tidak ditanya lagi (bisa diaktifkan sendiri di
+    // Pengaturan HP → Aplikasi → Muse Multi HP → Notifikasi). Penonton
+    // notifikasi (SpaceNotifier + watcher di SpaceActivity) diam saja kalau
+    // izin tidak diberikan — tidak ada nagging.
+
+    private fun maybeAskNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val prefs = getSharedPreferences("muse_multi_settings", MODE_PRIVATE)
+        if (prefs.getBoolean("notif_permission_asked", false)) return
+        if (ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            prefs.edit().putBoolean("notif_permission_asked", true).apply()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Notifikasi per Space?")
+            .setMessage(
+                "Aplikasi bisa memberi tahu saat ada perubahan di Space yang " +
+                    "sedang berjalan di latar belakang — satu kartu notifikasi " +
+                    "per Space, berlabel nama Space-nya dan memakai warna " +
+                    "Space itu, jadi tidak menumpuk.\n\n" +
+                    "Batasnya, jujur: ini BUKAN push dari server Muse " +
+                    "(WebView tidak bisa menerima push). Notifikasi hanya " +
+                    "muncul selama Space masih berjalan di latar belakang. " +
+                    "Kalau Space ditutup atau dimatikan sistem, tidak ada " +
+                    "notifikasi sampai Space dibuka lagi.",
+            )
+            .setPositiveButton("Izinkan") { _, _ ->
+                prefs.edit().putBoolean("notif_permission_asked", true).apply()
+                requestPermissions(
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    REQ_NOTIFICATIONS,
+                )
+            }
+            .setNegativeButton("Nanti saja") { _, _ ->
+                prefs.edit().putBoolean("notif_permission_asked", true).apply()
+            }
+            .setCancelable(false)
+            .show()
     }
 
     private fun openSpace(space: Space) {
