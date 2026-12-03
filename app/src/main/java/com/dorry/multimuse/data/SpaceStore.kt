@@ -13,6 +13,9 @@ import java.util.UUID
  *
  * Palet warna per slot (tetap — supaya warna Space konsisten):
  * slot 1 teal, 2 violet, 3 coral, 4 hijau, 5 amber.
+ *
+ * Fase 2: Seed bisa memilih sendiri warna + ikon Space (8 warna, 8 ikon)
+ * saat buat/edit Space; pilihan tersimpan di model Space.
  */
 object SpaceStore {
     private const val PREFS = "muse_multi_spaces"
@@ -27,6 +30,21 @@ object SpaceStore {
         0xFF3DAB4E.toInt(), // hijau
         0xFFF2A93B.toInt(), // amber
     )
+
+    /** 8 warna pilihan saat buat/edit Space (Fase 2). */
+    val COLOR_CHOICES = intArrayOf(
+        0xFF0E9F8A.toInt(), // teal
+        0xFF7C5CFF.toInt(), // violet
+        0xFFFF6B5E.toInt(), // coral
+        0xFF3DAB4E.toInt(), // hijau
+        0xFFF2A93B.toInt(), // amber
+        0xFFE84A8A.toInt(), // pink
+        0xFF2E7DE9.toInt(), // biru
+        0xFF5B6B7A.toInt(), // slate
+    )
+
+    /** 8 ikon pilihan (satu karakter, tampil di lingkaran dashboard). */
+    val ICON_CHOICES = arrayOf("M", "A", "B", "S", "★", "♥", "◆", "●")
 
     fun load(context: Context): MutableList<Space> {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
@@ -50,7 +68,13 @@ object SpaceStore {
     fun firstFreeSlot(spaces: List<Space>): Int =
         (1..MAX_SPACES).firstOrNull { slot -> spaces.none { it.slot == slot } } ?: 0
 
-    fun create(context: Context, name: String, homeUrl: String): Space? {
+    fun create(
+        context: Context,
+        name: String,
+        homeUrl: String,
+        color: Int? = null,
+        icon: String? = null,
+    ): Space? {
         val spaces = load(context)
         if (spaces.size >= MAX_SPACES) return null
         val slot = firstFreeSlot(spaces)
@@ -60,8 +84,9 @@ object SpaceStore {
             id = UUID.randomUUID().toString(),
             name = cleanName,
             homeUrl = normalizeUrl(homeUrl),
-            color = SLOT_COLORS[slot - 1],
-            icon = cleanName.firstOrNull()?.uppercaseChar()?.toString() ?: "M",
+            color = color ?: SLOT_COLORS[slot - 1],
+            icon = icon?.takeIf { it.isNotEmpty() }
+                ?: (cleanName.firstOrNull()?.uppercaseChar()?.toString() ?: "M"),
             slot = slot,
         )
         spaces.add(space)
@@ -70,13 +95,12 @@ object SpaceStore {
         return space
     }
 
+    /** Simpan Space apa adanya — warna + ikon pilihan Seed tidak diubah. */
     fun update(context: Context, space: Space) {
         val spaces = load(context)
         val idx = spaces.indexOfFirst { it.id == space.id }
         if (idx < 0) return
-        spaces[idx] = space.copy(
-            icon = space.name.firstOrNull()?.uppercaseChar()?.toString() ?: "M",
-        )
+        spaces[idx] = space
         save(context, spaces)
     }
 

@@ -11,8 +11,8 @@ android {
         applicationId = "com.dorry.multimuse"
         minSdk = 28
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.1-phase1-fix"
+        versionCode = 4
+        versionName = "0.3.0-phase2"
     }
 
     buildTypes {
@@ -36,4 +36,6 @@ android {
 dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
+    // Fase 2: FileProvider + ContextCompat (izin runtime kamera/mik/lokasi).
+    implementation("androidx.core:core-ktx:1.13.1")
 }

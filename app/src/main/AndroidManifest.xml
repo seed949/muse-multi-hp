@@ -3,6 +3,17 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Fase 2: upload foto (kamera), izin website kamera/mik/lokasi.
+         Semua izin ini hanya dipakai setelah Seed menyetujui dialog di
+         aplikasi — website tidak pernah dapat izin diam-diam. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
 
     <application
         android:name=".MuseMultiApp"
@@ -49,6 +60,16 @@
             android:exported="false"
             android:process=":space5"
             android:configChanges="orientation|screenSize|keyboardHidden" />
+        <!-- FileProvider untuk foto jepretan kamera saat upload file. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.dorry.multimuse.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 
 </manifest>

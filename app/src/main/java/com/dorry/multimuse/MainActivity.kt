@@ -2,11 +2,19 @@ package com.dorry.multimuse
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -19,11 +27,16 @@ import com.dorry.multimuse.data.SpaceStore
  * Tap Space → buka SpaceActivity slot itu (proses :spaceN).
  * Long-press → menu Buka / Ganti nama / Hapus. Hapus juga menghapus sesi
  * login Space itu (lihat SpaceStore.delete).
+ *
+ * Fase 2: dialog tambah/edit Space bisa pilih warna + ikon (8 warna, 8 ikon).
  */
 class MainActivity : Activity() {
 
     private lateinit var adapter: SpaceAdapter
     private var spaces: MutableList<Space> = mutableListOf()
+
+    /** State pilihan warna + ikon di dialog tambah/edit Space. */
+    private class DialogState(var color: Int, var icon: String, var iconPicked: Boolean = false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,6 +87,86 @@ class MainActivity : Activity() {
         startActivity(Shortcuts.spaceIntent(this, space))
     }
 
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    /** Satu pilihan bulat di baris warna/ikon dialog. */
+    private fun buildOptionDot(
+        bgColor: Int,
+        selected: Boolean,
+        label: String?,
+        onClick: () -> Unit,
+    ): View {
+        val size = dp(32)
+        val container = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                marginEnd = dp(6)
+            }
+        }
+        val dot = View(this).apply {
+            layoutParams = FrameLayout.LayoutParams(size, size)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(bgColor)
+                if (selected) setStroke(dp(2), 0xFF1A1A2E.toInt())
+            }
+        }
+        container.addView(dot)
+        val mark = label ?: if (selected) "✓" else null
+        if (mark != null) {
+            val text = TextView(this).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER,
+                )
+                this.text = mark
+                setTextColor(Color.WHITE)
+                textSize = 16f
+                setTypeface(null, Typeface.BOLD)
+            }
+            container.addView(text)
+        }
+        container.setOnClickListener { onClick() }
+        return container
+    }
+
+    /** Gambar ulang baris warna + ikon dari state. */
+    private fun refreshPickerRows(view: View, state: DialogState) {
+        val colorRow = view.findViewById<LinearLayout>(R.id.color_row)
+        val iconRow = view.findViewById<LinearLayout>(R.id.icon_row)
+        colorRow.removeAllViews()
+        SpaceStore.COLOR_CHOICES.forEach { color ->
+            colorRow.addView(buildOptionDot(color, color == state.color, null) {
+                state.color = color
+                refreshPickerRows(view, state)
+            })
+        }
+        iconRow.removeAllViews()
+        SpaceStore.ICON_CHOICES.forEach { icon ->
+            iconRow.addView(buildOptionDot(state.color, icon == state.icon, icon) {
+                state.icon = icon
+                state.iconPicked = true
+                refreshPickerRows(view, state)
+            })
+        }
+    }
+
+    /** Pasang pemilih warna + ikon di dialog; ikon ikut huruf pertama nama
+     *  sampai Seed memilih sendiri. */
+    private fun setupPickers(view: View, nameInput: EditText, state: DialogState) {
+        refreshPickerRows(view, state)
+        nameInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (!state.iconPicked) {
+                    state.icon = s?.firstOrNull()?.uppercaseChar()?.toString() ?: "M"
+                    refreshPickerRows(view, state)
+                }
+            }
+        })
+    }
+
     private fun showAddDialog() {
         if (spaces.size >= SpaceStore.MAX_SPACES) {
             Toast.makeText(
@@ -87,12 +180,15 @@ class MainActivity : Activity() {
         val nextSlot = SpaceStore.firstFreeSlot(spaces)
         nameInput.setText("Space $nextSlot")
         urlInput.setText(SpaceStore.DEFAULT_HOME_URL)
+        val state = DialogState(SpaceStore.SLOT_COLORS[nextSlot - 1], "S")
+        setupPickers(view, nameInput, state)
         AlertDialog.Builder(this)
             .setTitle("Space baru")
             .setView(view)
             .setPositiveButton("Buat") { _, _ ->
                 val created = SpaceStore.create(
-                    this, nameInput.text.toString(), urlInput.text.toString()
+                    this, nameInput.text.toString(), urlInput.text.toString(),
+                    state.color, state.icon,
                 )
                 if (created == null) {
                     Toast.makeText(
@@ -126,6 +222,8 @@ class MainActivity : Activity() {
         val urlInput = view.findViewById<EditText>(R.id.input_url)
         nameInput.setText(space.name)
         urlInput.setText(space.homeUrl)
+        val state = DialogState(space.color, space.icon, iconPicked = true)
+        setupPickers(view, nameInput, state)
         AlertDialog.Builder(this)
             .setTitle("Ubah Space")
             .setView(view)
@@ -133,6 +231,8 @@ class MainActivity : Activity() {
                 val updated = space.copy(
                     name = nameInput.text.toString().trim().ifEmpty { space.name },
                     homeUrl = SpaceStore.normalizeUrl(urlInput.text.toString()),
+                    color = state.color,
+                    icon = state.icon,
                 )
                 SpaceStore.update(this, updated)
                 reload()

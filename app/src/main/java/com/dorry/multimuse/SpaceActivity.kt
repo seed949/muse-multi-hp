@@ -1,22 +1,46 @@
 package com.dorry.multimuse
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.DownloadManager
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.view.View
+import android.webkit.CookieManager
+import android.webkit.DownloadListener
+import android.webkit.GeolocationPermissions
+import android.webkit.PermissionRequest
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import com.dorry.multimuse.data.Space
 import com.dorry.multimuse.data.SpaceStore
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Satu WebView penuh layar untuk satu Space. Tiap subclass berjalan di
  * prosesnya sendiri (:spaceN) dengan folder data WebView sendiri.
  * Tombol back HP = back halaman WebView, bukan langsung keluar.
- * (Upload file, download, dan izin website = Fase 2 — belum ada di sini.)
+ *
+ * Fase 2: upload file (onShowFileChooser + opsi kamera), download via
+ * DownloadManager, izin website (kamera/mik/lokasi) SELALU lewat dialog
+ * persetujuan Seed dulu — tidak pernah grant otomatis.
  */
 open class SpaceActivity : Activity() {
 
@@ -25,6 +49,25 @@ open class SpaceActivity : Activity() {
 
     private lateinit var webView: WebView
     private lateinit var progressBar: ProgressBar
+    private lateinit var space: Space
+
+    // --- File chooser (upload) ---
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private var cameraPhotoUri: Uri? = null
+    private var pendingFileChooserParams: WebChromeClient.FileChooserParams? = null
+
+    // --- Izin website (kamera/mik/lokasi) ---
+    private var pendingPermissionRequest: PermissionRequest? = null
+    private var pendingPermissionResources: Array<String> = emptyArray()
+    private var pendingGeolocationOrigin: String? = null
+    private var pendingGeolocationCallback: GeolocationPermissions.Callback? = null
+
+    companion object {
+        private const val REQ_FILE_CHOOSER = 1001
+        private const val REQ_CAMERA_FOR_CHOOSER = 1002
+        private const val REQ_WEB_PERMISSION = 1003
+        private const val REQ_GEOLOCATION = 1004
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,15 +82,18 @@ open class SpaceActivity : Activity() {
             return
         }
 
-        val space = SpaceStore.bySlot(this, slot)
-        if (space == null) {
+        val found = SpaceStore.bySlot(this, slot)
+        if (found == null) {
             Toast.makeText(this, "Space tidak ditemukan", Toast.LENGTH_SHORT).show()
             finish()
             return
         }
+        space = found
 
         setContentView(R.layout.activity_space)
-        findViewById<TextView>(R.id.space_title).text = space.name
+        val titleView = findViewById<TextView>(R.id.space_title)
+        titleView.text = space.name
+        titleView.setBackgroundColor(space.color)
         progressBar = findViewById(R.id.space_progress)
 
         webView = findViewById(R.id.webview)
@@ -63,8 +109,274 @@ open class SpaceActivity : Activity() {
                 progressBar.progress = newProgress
                 progressBar.visibility = if (newProgress < 100) View.VISIBLE else View.GONE
             }
+
+            // ---- Upload file ----
+            override fun onShowFileChooser(
+                view: WebView,
+                callback: ValueCallback<Array<Uri>>,
+                params: FileChooserParams,
+            ): Boolean {
+                // Batalkan chooser lama kalau ada (callback harus dipanggil sekali).
+                filePathCallback?.onReceiveValue(null)
+                filePathCallback = callback
+                cameraPhotoUri = null
+                if (params.isCaptureEnabled &&
+                    ContextCompat.checkSelfPermission(this@SpaceActivity, Manifest.permission.CAMERA)
+                        != PackageManager.PERMISSION_GRANTED
+                ) {
+                    // Kamera belum diizinkan sistem — minta dulu, chooser dibuka
+                    // setelah Seed menjawab (lihat onRequestPermissionsResult).
+                    pendingFileChooserParams = params
+                    requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA_FOR_CHOOSER)
+                } else {
+                    openFileChooser(params)
+                }
+                return true
+            }
+
+            // ---- Izin website: kamera / mikrofon ----
+            override fun onPermissionRequest(request: PermissionRequest) {
+                val names = request.resources.map { res ->
+                    when (res) {
+                        PermissionRequest.RESOURCE_VIDEO_CAPTURE -> "kamera"
+                        PermissionRequest.RESOURCE_AUDIO_CAPTURE -> "mikrofon"
+                        else -> res
+                    }
+                }
+                runOnUiThread {
+                    try {
+                        AlertDialog.Builder(this@SpaceActivity)
+                            .setTitle("Izin website")
+                            .setMessage("Website ini minta akses ${names.joinToString(" dan ")} di ${space.name}. Izinkan?")
+                            .setPositiveButton("Izinkan") { _, _ -> grantWebPermission(request) }
+                            .setNegativeButton("Tolak") { _, _ -> request.deny() }
+                            .setOnCancelListener { request.deny() }
+                            .show()
+                    } catch (e: Exception) {
+                        request.deny()
+                    }
+                }
+            }
+
+            // ---- Izin website: lokasi ----
+            override fun onGeolocationPermissionsShowPrompt(
+                origin: String,
+                callback: GeolocationPermissions.Callback,
+            ) {
+                runOnUiThread {
+                    try {
+                        AlertDialog.Builder(this@SpaceActivity)
+                            .setTitle("Izin lokasi")
+                            .setMessage("Website ini minta lokasi kamu di ${space.name}. Izinkan?")
+                            .setPositiveButton("Izinkan") { _, _ -> grantGeolocation(origin, callback) }
+                            .setNegativeButton("Tolak") { _, _ -> callback.invoke(origin, false, false) }
+                            .setOnCancelListener { callback.invoke(origin, false, false) }
+                            .show()
+                    } catch (e: Exception) {
+                        callback.invoke(origin, false, false)
+                    }
+                }
+            }
         }
+        webView.setDownloadListener(DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+            startDownload(url, userAgent, contentDisposition, mimeType)
+        })
         webView.loadUrl(space.homeUrl)
+    }
+
+    // ================= Upload file =================
+
+    private fun openFileChooser(params: WebChromeClient.FileChooserParams) {
+        val allowMultiple = params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
+        val acceptType = params.acceptTypes.firstOrNull { it.isNotBlank() } ?: "*/*"
+        val contentIntent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = acceptType
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, allowMultiple)
+        }
+        val intents = mutableListOf<Intent>()
+        if (params.isCaptureEnabled &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        ) {
+            createCameraPhotoUri()?.let { uri ->
+                cameraPhotoUri = uri
+                val capture = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                    putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                    addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                }
+                intents.add(capture)
+            }
+        }
+        val chooser = Intent.createChooser(contentIntent, "Pilih file").apply {
+            if (intents.isNotEmpty()) putExtra(Intent.EXTRA_INITIAL_INTENTS, intents.toTypedArray())
+        }
+        try {
+            startActivityForResult(chooser, REQ_FILE_CHOOSER)
+        } catch (e: ActivityNotFoundException) {
+            filePathCallback?.onReceiveValue(null)
+            filePathCallback = null
+            Toast.makeText(this, "Tidak ada aplikasi pemilih file", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** File foto sementara untuk jepretan kamera, dibagikan via FileProvider. */
+    private fun createCameraPhotoUri(): Uri? {
+        return try {
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val file = File.createTempFile("muse_${stamp}_", ".jpg", cacheDir)
+            FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    @Deprecated("Dipakai untuk file chooser (Activity biasa, bukan ComponentActivity).")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_FILE_CHOOSER) return
+        val callback = filePathCallback
+        filePathCallback = null
+        if (callback == null) return
+        if (resultCode != RESULT_OK) {
+            callback.onReceiveValue(null)
+            return
+        }
+        val uris = mutableListOf<Uri>()
+        data?.clipData?.let { clip ->
+            for (i in 0 until clip.itemCount) {
+                clip.getItemAt(i).uri?.let { uris.add(it) }
+            }
+        }
+        if (uris.isEmpty()) {
+            data?.data?.let { uris.add(it) }
+        }
+        if (uris.isEmpty()) {
+            cameraPhotoUri?.let { uris.add(it) }
+        }
+        cameraPhotoUri = null
+        callback.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
+    }
+
+    // ================= Download =================
+
+    private fun startDownload(url: String, userAgent: String, contentDisposition: String, mimeType: String) {
+        try {
+            val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+            val request = DownloadManager.Request(Uri.parse(url)).apply {
+                setMimeType(mimeType)
+                addRequestHeader("User-Agent", userAgent)
+                CookieManager.getInstance().getCookie(url)?.let { addRequestHeader("Cookie", it) }
+                setTitle(fileName)
+                setDescription("Mengunduh dari ${space.name}")
+                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+            }
+            val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+            dm.enqueue(request)
+            Toast.makeText(this, "Mengunduh $fileName", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Download gagal dimulai", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // ================= Izin website =================
+
+    /** Seed sudah setuju di dialog — sekarang cek izin Android-nya. */
+    private fun grantWebPermission(request: PermissionRequest) {
+        val androidPerms = request.resources.mapNotNull { res ->
+            when (res) {
+                PermissionRequest.RESOURCE_VIDEO_CAPTURE -> Manifest.permission.CAMERA
+                PermissionRequest.RESOURCE_AUDIO_CAPTURE -> Manifest.permission.RECORD_AUDIO
+                else -> null
+            }
+        }
+        val missing = androidPerms.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            request.grant(request.resources)
+            return
+        }
+        pendingPermissionRequest = request
+        pendingPermissionResources = request.resources
+        requestPermissions(missing.toTypedArray(), REQ_WEB_PERMISSION)
+    }
+
+    private fun grantGeolocation(origin: String, callback: GeolocationPermissions.Callback) {
+        val missing = listOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ).filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            callback.invoke(origin, true, false)
+            return
+        }
+        pendingGeolocationOrigin = origin
+        pendingGeolocationCallback = callback
+        requestPermissions(missing.toTypedArray(), REQ_GEOLOCATION)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        when (requestCode) {
+            REQ_CAMERA_FOR_CHOOSER -> {
+                // Kamera untuk jepretan di file chooser: lanjut buka chooser
+                // (tanpa opsi kamera kalau Seed menolak izin kamera).
+                val params = pendingFileChooserParams
+                pendingFileChooserParams = null
+                if (params != null) openFileChooser(params)
+            }
+            REQ_WEB_PERMISSION -> {
+                val request = pendingPermissionRequest
+                val resources = pendingPermissionResources
+                pendingPermissionRequest = null
+                pendingPermissionResources = emptyArray()
+                if (request == null) return
+                val granted = resources.filter { res ->
+                    val perm = when (res) {
+                        PermissionRequest.RESOURCE_VIDEO_CAPTURE -> Manifest.permission.CAMERA
+                        PermissionRequest.RESOURCE_AUDIO_CAPTURE -> Manifest.permission.RECORD_AUDIO
+                        else -> null
+                    }
+                    if (perm == null) {
+                        true // Resource tanpa izin Android — Seed sudah setuju di dialog.
+                    } else {
+                        val idx = permissions.indexOf(perm)
+                        idx >= 0 && grantResults[idx] == PackageManager.PERMISSION_GRANTED
+                    }
+                }
+                if (granted.isEmpty()) request.deny() else request.grant(granted.toTypedArray())
+            }
+            REQ_GEOLOCATION -> {
+                val origin = pendingGeolocationOrigin
+                val callback = pendingGeolocationCallback
+                pendingGeolocationOrigin = null
+                pendingGeolocationCallback = null
+                if (origin == null || callback == null) return
+                val ok = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+                callback.invoke(origin, ok, false)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        // Jangan gantung callback kalau activity mati.
+        filePathCallback?.onReceiveValue(null)
+        filePathCallback = null
+        try { pendingPermissionRequest?.deny() } catch (e: Exception) { /* sudah dijawab */ }
+        pendingPermissionRequest = null
+        try {
+            pendingGeolocationCallback?.invoke(pendingGeolocationOrigin ?: "", false, false)
+        } catch (e: Exception) { /* sudah dijawab */ }
+        pendingGeolocationCallback = null
+        if (::webView.isInitialized) webView.destroy()
+        super.onDestroy()
     }
 
     @Suppress("DEPRECATION")
