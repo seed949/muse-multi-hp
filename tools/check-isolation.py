@@ -26,8 +26,8 @@ EXPECTED_CERT_SHA256 = (
     "3C:20:CD:F8:AC:41:93:65:58:3E:D5:14:61:5B:36:CD:EB:A1:A4:E1:"
     "03:20:74:2E:4D:B5:6A:C7:9A:30:9D:DA"
 )
-EXPECTED_VERSION_CODE = 8
-EXPECTED_VERSION_NAME = "0.5.0-v2-pin"
+EXPECTED_VERSION_CODE = 10
+EXPECTED_VERSION_NAME = "0.6.0-v2-backup"
 EXPECTED_APP_ID = "com.dorry.multimuse"
 
 results = []
@@ -161,9 +161,37 @@ def main():
           "btn_lock_settings" in ma and "Kunci aplikasi" in ma
           and "showCreatePinDialog" in ma and "showVerifyPinDialog" in ma)
 
+    # ---------- fitur v2: backup + restore metadata ----------
+    backup = (src_main / "java/com/dorry/multimuse/data/SpaceBackup.kt").read_text()
+    backup_code = strip_comments(backup)
+    check("v2: SpaceBackup ada (backup + restore metadata)",
+          "fun buildJson" in backup_code and "fun parse" in backup_code
+          and "BACKUP_VERSION" in backup_code,
+          "buildJson + parse + versi format")
+    check("v2: backup HANYA metadata — tidak ada cookie/password/sesi/lastUrl",
+          "cookie" not in backup_code.lower()
+          and "password" not in backup_code.lower()
+          and "lastUrl" not in backup_code
+          and "app_webview_" not in backup_code,
+          "builder hanya slot/nama/homeUrl/warna/ikon")
+    check("v2: restore tidak pernah menghapus data WebView (tanpa delete/wipe)",
+          "deleteRecursively" not in backup_code
+          and "wipeSpaceDataDir" not in backup_code
+          and "resetData" not in backup_code,
+          "restore hanya SpaceStore.save — sesi slot yang ada tidak disentuh")
+    check("v2: restore validasi file (JSON + slot 1-5 + nama + URL) + konfirmasi",
+          "BackupException" in backup_code
+          and "showRestoreConfirm" in ma
+          and "Pulihkan" in ma,
+          "file tidak valid ditolak, ringkasan + konfirmasi dulu")
+    check("v2: dashboard punya tombol Backup + Pulihkan (SAF, tanpa izin storage)",
+          "btn_backup" in ma and "btn_restore" in ma
+          and "ACTION_CREATE_DOCUMENT" in ma and "ACTION_OPEN_DOCUMENT" in ma,
+          "pemilih file sistem — tidak butuh izin penyimpanan")
+
     # ---------- versi + applicationId ----------
     gradle = (repo / "app/build.gradle.kts").read_text()
-    check("update flow: versionCode 8, versionName 0.5.0-v2-pin, appId tetap",
+    check("update flow: versionCode 10, versionName 0.6.0-v2-backup, appId tetap",
           f"versionCode = {EXPECTED_VERSION_CODE}" in gradle
           and f'versionName = "{EXPECTED_VERSION_NAME}"' in gradle
           and f'applicationId = "{EXPECTED_APP_ID}"' in gradle)
@@ -189,7 +217,7 @@ def main():
                     return (needle.encode() in manifest_bytes
                             or needle.encode("utf-16-le") in manifest_bytes)
 
-                check("APK manifest: 5 SpaceActivity + 5 proses + versi 0.5.0-v2-pin",
+                check("APK manifest: 5 SpaceActivity + 5 proses + versi 0.6.0-v2-backup",
                       all(in_bytes(f"SpaceActivity{n}") for n in range(1, 6))
                       and all(in_bytes(f":space{n}") for n in range(1, 6))
                       and in_bytes(EXPECTED_VERSION_NAME)
@@ -197,7 +225,7 @@ def main():
                 for needle in ("onRenderProcessGone", "setDataDirectorySuffix",
                                "app_webview_space", "resetData", "acceptsImages",
                                "LockActivity", "LockStore", "BiometricPrompt",
-                               "SHA-256"):
+                               "SHA-256", "SpaceBackup"):
                     check(f"APK dex: berisi {needle}", needle.encode() in dex)
             except zipfile.BadZipFile:
                 check("APK: file zip valid", False)

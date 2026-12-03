@@ -2,9 +2,12 @@ package com.dorry.multimuse
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.text.Editable
 import android.text.InputFilter
@@ -23,6 +26,7 @@ import android.widget.Toast
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.dorry.multimuse.data.Space
+import com.dorry.multimuse.data.SpaceBackup
 import com.dorry.multimuse.data.SpaceStore
 
 /**
@@ -39,6 +43,11 @@ import com.dorry.multimuse.data.SpaceStore
  * "Kunci aplikasi" di bawah tombol tambah Space.
  */
 class MainActivity : Activity() {
+
+    companion object {
+        private const val REQ_CREATE_BACKUP = 2001
+        private const val REQ_OPEN_BACKUP = 2002
+    }
 
     private lateinit var adapter: SpaceAdapter
     private var spaces: MutableList<Space> = mutableListOf()
@@ -69,6 +78,8 @@ class MainActivity : Activity() {
 
         findViewById<Button>(R.id.btn_add_space).setOnClickListener { showAddDialog() }
         findViewById<Button>(R.id.btn_lock_settings).setOnClickListener { showLockSettings() }
+        findViewById<Button>(R.id.btn_backup).setOnClickListener { showBackupInfo() }
+        findViewById<Button>(R.id.btn_restore).setOnClickListener { launchRestorePicker() }
         refreshEmptyState()
         Shortcuts.refresh(this)
     }
@@ -85,6 +96,16 @@ class MainActivity : Activity() {
         // di tengah pemakaian.
         LockStore.touchSession(this)
         super.onPause()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val uri: Uri = data?.data ?: return
+        when (requestCode) {
+            REQ_CREATE_BACKUP -> writeBackupFile(uri)
+            REQ_OPEN_BACKUP -> readBackupFile(uri)
+        }
     }
 
     /**
@@ -300,6 +321,124 @@ class MainActivity : Activity() {
                 SpaceStore.delete(this, space)
                 Toast.makeText(this, "${space.name} dihapus", Toast.LENGTH_SHORT).show()
                 reload()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    // ================= Backup + restore metadata Space (v2) =================
+    //
+    // Backup HANYA berisi nama, URL home, warna, dan ikon tiap Space —
+    // TIDAK berisi cookie, password, atau sesi login. Restore hanya
+    // mengganti daftar Space; folder data WebView dan kunci PIN tidak
+    // disentuh (lihat SpaceBackup.kt).
+
+    /** Penjelasan isi file dulu — supaya Seed tahu file ini aman dibagikan. */
+    private fun showBackupInfo() {
+        if (spaces.isEmpty()) {
+            Toast.makeText(this, "Belum ada Space untuk dibackup", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Backup Space")
+            .setMessage(
+                "File backup hanya berisi nama, alamat web, warna, dan ikon tiap Space — " +
+                    "TIDAK berisi cookie, password, atau sesi login.\n\n" +
+                    "File ini aman disimpan di mana saja dan dibagikan ke siapa saja; " +
+                    "siapa pun yang membukanya tidak bisa masuk ke akun Muse kamu.\n\n" +
+                    "Setelah restore, Space harus login lagi.",
+            )
+            .setPositiveButton("Pilih lokasi simpan") { _, _ -> launchBackupCreator() }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun launchBackupCreator() {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, SpaceBackup.DEFAULT_FILE_NAME)
+        }
+        try {
+            startActivityForResult(intent, REQ_CREATE_BACKUP)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, "Tidak ada pemilih file di HP ini", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun writeBackupFile(uri: Uri) {
+        try {
+            val json = SpaceBackup.buildJson(this)
+            contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(json.toString(2).toByteArray(Charsets.UTF_8))
+            } ?: run {
+                Toast.makeText(this, "Gagal menulis file backup", Toast.LENGTH_LONG).show()
+                return
+            }
+            Toast.makeText(
+                this, "Backup tersimpan (${spaces.size} Space)", Toast.LENGTH_LONG,
+            ).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Gagal menyimpan backup: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun launchRestorePicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+        }
+        try {
+            startActivityForResult(intent, REQ_OPEN_BACKUP)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, "Tidak ada pemilih file di HP ini", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun readBackupFile(uri: Uri) {
+        val text = try {
+            contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+        } catch (e: Exception) {
+            null
+        }
+        if (text == null) {
+            Toast.makeText(this, "Gagal membaca file", Toast.LENGTH_LONG).show()
+            return
+        }
+        val restored: List<Space>
+        try {
+            restored = SpaceBackup.parse(text)
+        } catch (e: SpaceBackup.BackupException) {
+            AlertDialog.Builder(this)
+                .setTitle("File backup tidak valid")
+                .setMessage(e.message ?: "File tidak bisa dipulihkan.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+        showRestoreConfirm(restored)
+    }
+
+    /** Ringkasan dulu + konfirmasi — baru ganti daftar Space. */
+    private fun showRestoreConfirm(restored: List<Space>) {
+        AlertDialog.Builder(this)
+            .setTitle("Pulihkan ${restored.size} Space?")
+            .setMessage(
+                "Daftar Space sekarang akan diganti dengan:\n\n" +
+                    "${SpaceBackup.summary(restored)}\n\n" +
+                    "Sesi login TIDAK ikut dibackup — Space yang slotnya baru harus login lagi.\n\n" +
+                    "Catatan: Space yang slotnya sama dengan Space yang sekarang tetap login " +
+                    "seperti sekarang (sesi tersimpan per slot). Kalau backup ini dari akun " +
+                    "yang berbeda, pakai \"Reset data login\" setelah restore.",
+            )
+            .setPositiveButton("Pulihkan") { _, _ ->
+                SpaceStore.save(this, restored)
+                reload()
+                Toast.makeText(
+                    this,
+                    "${restored.size} Space dipulihkan — login lagi di tiap Space yang baru",
+                    Toast.LENGTH_LONG,
+                ).show()
             }
             .setNegativeButton("Batal", null)
             .show()

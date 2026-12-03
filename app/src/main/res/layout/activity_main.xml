@@ -57,4 +57,19 @@
         android:layout_marginTop="8dp"
         android:text="Kunci aplikasi" />
 
+    <!-- v2: backup + restore metadata Space (TANPA cookie/password/sesi). -->
+    <Button
+        android:id="@+id/btn_backup"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Backup Space" />
+
+    <Button
+        android:id="@+id/btn_restore"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Pulihkan Space" />
+
 </LinearLayout>
