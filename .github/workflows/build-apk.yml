@@ -1,4 +1,4 @@
-# Fase 2: build APK release (upload/download, izin website, warna+ikon Space), release-signed.
+# Fase 3: edge cases (penanganan crash WebView, reset data satu Space, tes kebocoran sesi), release-signed.
 # Pola dari seed949/peanuts-native .github/workflows/build-apk.yml (branch joy-g67-za-locked):
 # ubuntu-24.04, JDK 17 Temurin, sdkmanager install platform + build-tools 36.0.0,
 # ./gradlew assembleRelease, sign dengan apksigner + keystore dari secrets,
@@ -88,7 +88,8 @@ jobs:
       - name: Upload the APK
         uses: actions/upload-artifact@v4
         with:
-          name: muse-multi-hp-phase2-release
+          name: muse-multi-hp-phase3-release
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
+
