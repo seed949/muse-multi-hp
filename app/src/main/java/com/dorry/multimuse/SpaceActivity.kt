@@ -16,11 +16,14 @@ import android.webkit.CookieManager
 import android.webkit.DownloadListener
 import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
@@ -41,6 +44,11 @@ import java.util.Locale
  * Fase 2: upload file (onShowFileChooser + opsi kamera), download via
  * DownloadManager, izin website (kamera/mik/lokasi) SELALU lewat dialog
  * persetujuan Seed dulu — tidak pernah grant otomatis.
+ *
+ * Fase 3: kalau proses render WebView mati (crash / dimatikan sistem karena
+ * RAM), aplikasi TIDAK ikut mati — tampilkan pesan + tombol "Muat ulang"
+ * (WebViewClient.onRenderProcessGone + buat ulang WebView). Halaman terakhir
+ * diingat per Space supaya buka ulang Space memulihkan halaman itu.
  */
 open class SpaceActivity : Activity() {
 
@@ -48,8 +56,14 @@ open class SpaceActivity : Activity() {
     protected open val slot: Int = 0
 
     private lateinit var webView: WebView
+    private lateinit var webViewContainer: FrameLayout
+    private lateinit var crashView: View
+    private lateinit var crashMessage: TextView
     private lateinit var progressBar: ProgressBar
     private lateinit var space: Space
+
+    /** URL terakhir yang dibuka di Space ini (dipulihkan saat buka ulang). */
+    private var lastUrl: String = ""
 
     // --- File chooser (upload) ---
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
@@ -95,16 +109,68 @@ open class SpaceActivity : Activity() {
         titleView.text = space.name
         titleView.setBackgroundColor(space.color)
         progressBar = findViewById(R.id.space_progress)
+        webViewContainer = findViewById(R.id.webview_container)
+        crashView = findViewById(R.id.crash_view)
+        crashMessage = findViewById(R.id.crash_message)
+        findViewById<Button>(R.id.btn_reload).setOnClickListener { recreateWebView() }
 
-        webView = findViewById(R.id.webview)
-        webView.settings.javaScriptEnabled = true
-        webView.settings.domStorageEnabled = true
-        webView.webViewClient = object : WebViewClient() {
+        // Pulihkan halaman terakhir Space ini (kalau proses Space mati karena
+        // RAM, buka ulang kembali ke halaman itu); kalau belum ada, home URL.
+        lastUrl = SpaceStore.loadLastUrl(this, slot) ?: space.homeUrl
+        webView = createWebView()
+        webView.loadUrl(lastUrl)
+    }
+
+    /**
+     * Buat WebView baru + pasang semua client-nya, lalu masukkan ke wadah.
+     * Dipakai saat pertama buka Space dan saat membuat ulang WebView setelah
+     * proses render mati — WebView yang proses rendernya mati tidak bisa
+     * dipakai lagi, harus dibuat baru.
+     */
+    private fun createWebView(): WebView {
+        val wv = WebView(this)
+        wv.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT,
+        )
+        setupWebView(wv)
+        webViewContainer.addView(wv)
+        return wv
+    }
+
+    /** Semua pengaturan + client WebView (dipakai tiap kali WebView dibuat). */
+    private fun setupWebView(wv: WebView) {
+        wv.settings.javaScriptEnabled = true
+        wv.settings.domStorageEnabled = true
+        wv.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
                 progressBar.visibility = View.GONE
             }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                // Ingat halaman terakhir (termasuk navigasi di dalam chat) —
+                // dipakai saat buka ulang Space setelah prosesnya mati.
+                if (!url.isNullOrBlank()) {
+                    lastUrl = url
+                    SpaceStore.saveLastUrl(this@SpaceActivity, slot, url)
+                }
+            }
+
+            /**
+             * Proses render WebView mati — entah crash (didCrash true) atau
+             * dimatikan sistem karena RAM (didCrash false). Kembalikan true:
+             * kami yang menangani, supaya aplikasi TIDAK ikut crash. Tampilkan
+             * pesan + tombol muat ulang; sesi login TIDAK hilang (cookie
+             * tersimpan di folder data WebView proses ini).
+             * CATATAN: callback ini milik WebViewClient, bukan WebChromeClient.
+             */
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                val crashed = detail.didCrash()
+                runOnUiThread { showCrashView(crashed) }
+                return true
+            }
         }
-        webView.webChromeClient = object : WebChromeClient() {
+        wv.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
                 progressBar.progress = newProgress
                 progressBar.visibility = if (newProgress < 100) View.VISIBLE else View.GONE
@@ -178,10 +244,40 @@ open class SpaceActivity : Activity() {
                 }
             }
         }
-        webView.setDownloadListener(DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+        wv.setDownloadListener(DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
             startDownload(url, userAgent, contentDisposition, mimeType)
         })
-        webView.loadUrl(space.homeUrl)
+    }
+
+    /** Tampilkan layar crash (pesan + tombol muat ulang) ganti WebView mati. */
+    private fun showCrashView(crashed: Boolean) {
+        if (isFinishing || isDestroyed) return
+        crashMessage.text = if (crashed) {
+            "WebView di ${space.name} crash.\nLogin kamu aman — tinggal muat ulang."
+        } else {
+            "Proses WebView di ${space.name} dimatikan sistem (biasanya karena RAM penuh).\nMuat ulang untuk lanjut."
+        }
+        webViewContainer.visibility = View.GONE
+        crashView.visibility = View.VISIBLE
+    }
+
+    /** Buang WebView yang proses rendernya mati, buat baru, muat halaman terakhir. */
+    private fun recreateWebView() {
+        crashView.visibility = View.GONE
+        // Jangan gantung callback upload kalau ada chooser yang tertunda.
+        filePathCallback?.onReceiveValue(null)
+        filePathCallback = null
+        cameraPhotoUri = null
+        progressBar.visibility = View.GONE
+        try {
+            webViewContainer.removeView(webView)
+            webView.destroy()
+        } catch (e: Exception) {
+            // WebView sudah mati — lanjut buat baru.
+        }
+        webView = createWebView()
+        webViewContainer.visibility = View.VISIBLE
+        webView.loadUrl(lastUrl)
     }
 
     // ================= Upload file =================
