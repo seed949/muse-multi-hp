@@ -1,0 +1,62 @@
+# Fase 0: build APK debug minimal (1 Activity + 1 WebView).
+# Pola dari seed949/peanuts-native .github/workflows/build-apk.yml (branch joy-g67-za-locked):
+# ubuntu-24.04, JDK 17 Temurin, sdkmanager install platform + build-tools 36.0.0,
+# ./gradlew assembleDebug, upload-artifact. Tanpa NDK, tanpa keystore (debug saja).
+name: Build APK (Muse Multi HP)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build debug APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # No setup-android step: ubuntu-24.04 runners already ship the Android
+      # SDK (ANDROID_HOME set, cmdline-tools/latest present), and
+      # android-actions/setup-android@v3 fails because it tries to install the
+      # obsolete 'tools' package that Google removed from the repository.
+      - name: Install platform and build-tools
+        run: |
+          set -o pipefail
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses > /dev/null
+          "$SDK" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+
+      - name: Build debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --console=plain
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: muse-multi-hp-phase0
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
