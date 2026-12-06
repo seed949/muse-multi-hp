@@ -4,4 +4,12 @@
     <string name="dashboard_subtitle">Ketuk Space untuk membuka akunnya. Tahan Space untuk ganti nama / hapus.</string>
     <string name="empty_state">Belum ada Space — buat Space pertama kamu.</string>
     <string name="add_space">+ Tambah Space</string>
+    <string name="diskusi_button">💬 Ruangan Diskusi</string>
+    <string name="diskusi_title">Ruangan Diskusi</string>
+    <string name="diskusi_hint">Login dulu di tiap panel kalau diminta. Kalau tombol kirim tidak bekerja di satu panel, ketik manual di panel itu.</string>
+    <string name="diskusi_input_hint">Tulis pesan untuk para AI…</string>
+    <string name="diskusi_send_all">Kirim ke semua</string>
+    <string name="diskusi_correct">Minta dikoreksi</string>
+    <string name="diskusi_relay">Mode estafet</string>
+    <string name="diskusi_stop">■ STOP</string>
 </resources>

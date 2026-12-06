@@ -26,8 +26,8 @@ EXPECTED_CERT_SHA256 = (
     "3C:20:CD:F8:AC:41:93:65:58:3E:D5:14:61:5B:36:CD:EB:A1:A4:E1:"
     "03:20:74:2E:4D:B5:6A:C7:9A:30:9D:DA"
 )
-EXPECTED_VERSION_CODE = 13
-EXPECTED_VERSION_NAME = "0.9.0-v2-notif"
+EXPECTED_VERSION_CODE = 14
+EXPECTED_VERSION_NAME = "0.10.0-diskusi"
 EXPECTED_APP_ID = "com.dorry.multimuse"
 
 results = []
@@ -115,12 +115,21 @@ def main():
     bad = []
     for f in kt_files(repo):
         text = strip_comments(f.read_text())
-        if "SpaceActivity.kt" in f.name:
+        if "SpaceActivity.kt" in f.name or "DiskusiActivity.kt" in f.name:
             continue
         if re.search(r"\bWebView\s*\(", text) or "import android.webkit.WebView" in text:
             bad.append(str(f.relative_to(repo)))
     check("(c) WebView hanya dibuat di SpaceActivity.kt (bukan dashboard)",
           not bad, f"pelanggar: {bad}" if bad else "MainActivity/Adapter/Shortcuts bersih")
+
+    # ---------- fitur v0.10.0-diskusi: Ruangan Diskusi ----------
+    check("diskusi: manifest — DiskusiActivity di proses :spaceDiskusi",
+          'android:name=".DiskusiActivity"' in manifest
+          and 'android:process=":spaceDiskusi"' in manifest,
+          "satu proses khusus ruangan, folder data app_webview_spaceDiskusi")
+    check("diskusi: suffix 'spaceDiskusi' lolos guard startsWith('space') di MuseMultiApp",
+          '"space"' in app_code,
+          "guard yang sama — tanpa mengubah MuseMultiApp")
 
     # ---------- fitur Fase 3 ----------
     sa = (src_main / "java/com/dorry/multimuse/SpaceActivity.kt").read_text()
@@ -248,8 +257,8 @@ def main():
           and 'android:mimeType="text/plain"' in manifest,
           "muncul di pemilih saat buka tautan dari WhatsApp/Telegram/browser")
     check("v2: manifest — 7 SpaceActivity launchMode singleTask",
-          manifest.count('android:launchMode="singleTask"') == 8,
-          "7 SpaceActivity + OpenLinkActivity singleTask (anti-duplikat)")
+          manifest.count('android:launchMode="singleTask"') == 9,
+          "7 SpaceActivity + OpenLinkActivity + DiskusiActivity singleTask (anti-duplikat)")
 
     # ---------- fitur v2: notifikasi per Space (lokal, BUKAN push) ----------
     # Hasil penyelidikan (lihat SpaceNotifier.kt): WebView tidak bisa
@@ -310,7 +319,7 @@ def main():
 
     # ---------- versi + applicationId ----------
     gradle = (repo / "app/build.gradle.kts").read_text()
-    check("update flow: versionCode 13, versionName 0.9.0-v2-notif, appId tetap",
+    check("update flow: versionCode 14, versionName 0.10.0-diskusi, appId tetap",
           f"versionCode = {EXPECTED_VERSION_CODE}" in gradle
           and f'versionName = "{EXPECTED_VERSION_NAME}"' in gradle
           and f'applicationId = "{EXPECTED_APP_ID}"' in gradle)
@@ -336,21 +345,29 @@ def main():
                     return (needle.encode() in manifest_bytes
                             or needle.encode("utf-16-le") in manifest_bytes)
 
-                check("APK manifest: 7 SpaceActivity + 7 proses + versi 0.9.0-v2-notif + OpenLinkActivity + izin notifikasi",
+                check("APK manifest: 7 SpaceActivity + 7 proses + versi 0.10.0-diskusi + OpenLinkActivity + DiskusiActivity + izin notifikasi",
                       all(in_bytes(f"SpaceActivity{n}") for n in range(1, 8))
                       and all(in_bytes(f":space{n}") for n in range(1, 8))
+                      and in_bytes("DiskusiActivity")
+                      and in_bytes(":spaceDiskusi")
                       and in_bytes(EXPECTED_VERSION_NAME)
                       and in_bytes("LockActivity")
                       and in_bytes("OpenLinkActivity")
                       and in_bytes("android.intent.action.VIEW")
                       and in_bytes("android.intent.action.SEND")
                       and in_bytes("android.permission.POST_NOTIFICATIONS"))
+                if "resources.arsc" in names:
+                    arsc = zf.read("resources.arsc")
+                    check("APK: string 'Ruangan Diskusi' ada di resources",
+                          b"Ruangan Diskusi" in arsc
+                          or "Ruangan Diskusi".encode("utf-16-le") in arsc)
                 for needle in ("onRenderProcessGone", "setDataDirectorySuffix",
                                "app_webview_space", "resetData", "acceptsImages",
                                "LockActivity", "LockStore", "BiometricPrompt",
                                "SHA-256", "SpaceBackup", "OpenLinkActivity",
                                "open_url", "Buka tautan di Space mana?",
-                               "SpaceNotifier", "Ada perubahan di"):
+                               "SpaceNotifier", "Ada perubahan di",
+                               "DiskusiActivity", "Mode estafet"):
                     check(f"APK dex: berisi {needle}", needle.encode() in dex)
             except zipfile.BadZipFile:
                 check("APK: file zip valid", False)

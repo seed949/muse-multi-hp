@@ -85,6 +85,9 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btn_lock_settings).setOnClickListener { showLockSettings() }
         findViewById<Button>(R.id.btn_backup).setOnClickListener { showBackupInfo() }
         findViewById<Button>(R.id.btn_restore).setOnClickListener { launchRestorePicker() }
+        findViewById<Button>(R.id.btn_diskusi).setOnClickListener {
+            startActivity(Intent(this, DiskusiActivity::class.java))
+        }
         refreshEmptyState()
         Shortcuts.refresh(this)
         maybeAskNotificationPermission()

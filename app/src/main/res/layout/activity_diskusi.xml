@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ruangan Diskusi: 3 panel AI sebagai TAB (bukan berdampingan — layar
+     HP terlalu sempit), bar input bersama di bawah.
+     WebView dibuat dari kode (DiskusiActivity) supaya ketiganya hidup
+     dalam proses :spaceDiskusi yang sama; wadah di sini hanya FrameLayout. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="#FFF7F5F0">
+
+    <!-- Bilah atas: judul + muat ulang panel aktif -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:background="#FF1A1A2E"
+        android:padding="12dp">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/diskusi_title"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="#FFFFFFFF" />
+
+        <Button
+            android:id="@+id/btn_reload_panel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="⟳"
+            android:textSize="18sp"
+            android:background="#00000000"
+            android:textColor="#FFFFFFFF" />
+
+    </LinearLayout>
+
+    <!-- Tab 3 panel: Dorry / Claude / Gemini -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:padding="8dp">
+
+        <Button
+            android:id="@+id/btn_tab_0"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginEnd="4dp"
+            android:text="Dorry" />
+
+        <Button
+            android:id="@+id/btn_tab_1"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginEnd="4dp"
+            android:text="Claude" />
+
+        <Button
+            android:id="@+id/btn_tab_2"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Gemini" />
+
+    </LinearLayout>
+
+    <ProgressBar
+        android:id="@+id/diskusi_progress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:max="100"
+        android:visibility="gone" />
+
+    <FrameLayout
+        android:id="@+id/diskusi_webview_container"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <!-- Petunjuk singkat — jujur soal login + kerapuhan adapter -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:paddingTop="6dp"
+        android:text="@string/diskusi_hint"
+        android:textSize="12sp"
+        android:textColor="#FF666666" />
+
+    <!-- Bar input bersama -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:padding="8dp">
+
+        <EditText
+            android:id="@+id/diskusi_input"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:hint="@string/diskusi_input_hint"
+            android:inputType="textMultiLine"
+            android:maxLines="3"
+            android:background="#FFFFFFFF"
+            android:padding="10dp" />
+
+        <Button
+            android:id="@+id/btn_kirim_semua"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="@string/diskusi_send_all" />
+
+    </LinearLayout>
+
+    <!-- Aksi ruangan: koreksi / estafet / STOP darurat -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="12dp">
+
+        <Button
+            android:id="@+id/btn_minta_koreksi"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginEnd="4dp"
+            android:text="@string/diskusi_correct" />
+
+        <Button
+            android:id="@+id/btn_mode_estafet"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginEnd="4dp"
+            android:text="@string/diskusi_relay" />
+
+        <Button
+            android:id="@+id/btn_stop_estafet"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/diskusi_stop"
+            android:background="#FFB00020"
+            android:textColor="#FFFFFFFF"
+            android:visibility="gone" />
+
+    </LinearLayout>
+
+</LinearLayout>

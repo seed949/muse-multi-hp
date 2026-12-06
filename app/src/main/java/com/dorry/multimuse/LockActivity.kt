@@ -47,6 +47,7 @@ class LockActivity : FragmentActivity() {
         const val TARGET_MAIN = "main"
         const val TARGET_SPACE = "space"
         const val TARGET_OPEN_LINK = "open_link"
+        const val TARGET_DISKUSI = "diskusi"
         private const val EXTRA_TARGET = "lock_target"
         private const val EXTRA_SLOT = "lock_slot"
         /** URL tautan yang sedang dibuka (hanya untuk TARGET_OPEN_LINK). */
@@ -360,6 +361,10 @@ class LockActivity : FragmentActivity() {
             SpaceStore.bySlot(this, slot)?.let { space ->
                 startActivity(Shortcuts.spaceIntent(this, space))
             }
+        } else if (target == TARGET_DISKUSI) {
+            // Ruangan Diskusi: buka lagi ruangannya setelah buka kunci
+            // (DiskusiActivity menutup diri saat melempar ke sini).
+            startActivity(Intent(this, DiskusiActivity::class.java))
         }
         finish()
     }

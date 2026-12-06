@@ -118,6 +118,17 @@
             android:launchMode="singleTask"
             android:process=":space7"
             android:configChanges="orientation|screenSize|keyboardHidden" />
+        <!-- Ruangan Diskusi: SATU proses khusus (:spaceDiskusi) untuk
+             ketiga panel — suffix "spaceDiskusi" (lolos guard
+             startsWith("space") di MuseMultiApp), folder data WebView
+             app_webview_spaceDiskusi, terpisah dari Space 1–7.
+             launchMode singleTask seperti Space (anti-duplikat). -->
+        <activity
+            android:name=".DiskusiActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:process=":spaceDiskusi"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
         <!-- FileProvider untuk foto jepretan kamera saat upload file. -->
         <provider
             android:name="androidx.core.content.FileProvider"
