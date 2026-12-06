@@ -2,12 +2,16 @@ package com.dorry.multimuse
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.InputFilter
 import android.view.View
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -25,38 +29,68 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 /**
- * Ruangan Diskusi — satu ruangan, tiga AI (Muse, Claude, Gemini),
+ * Ruangan Diskusi — satu ruangan, enam panel (5 Muse + Claude),
  * seperti grup WA: tiap AI satu panel (tab), satu bar input bersama di
  * bawah, tombol "Kirim ke semua", alur "Minta dikoreksi", dan Mode
- * Estafet (AI saling menanggapi berantai).
+ * Estafet (AI saling menanggapi berantai). Panel bisa diganti namanya
+ * (tekan lama tab).
  *
  * =====================================================================
  * ISOLASI — baca sebelum mengubah proses/layout:
- * Activity ini jalan di proses KHUSUS ":spaceDiskusi" (lihat manifest)
- * dengan suffix data WebView "spaceDiskusi" — folder
- * app_webview_spaceDiskusi, TERPISAH dari folder Space biasa
- * (app_webview_space1..7) dan dari proses dashboard. Jadi login Muse di
- * ruangan ini TIDAK bercampur dengan login Space mana pun.
+ * v0.11.0: SATU PROSES PER PANEL — bukan lagi satu proses ruangan.
+ * Alasannya: lima panel Muse login ke SITUS YANG SAMA (muse.ai), dan
+ * cookie WebView dipakai bersama dalam satu proses — lima panel dalam
+ * satu proses berarti lima login yang sama (satu login menimpa yang
+ * lain). Jadi tiap panel adalah subclass Activity sendiri di prosesnya
+ * sendiri (:spaceDiskusiMuse1..5, :spaceDiskusiClaude) dengan suffix
+ * data WebView sendiri (app_webview_spaceDiskusiMuse1, dst.).
+ * Suffix-suffix itu lolos guard startsWith("space") yang sudah ada di
+ * MuseMultiApp — TANPA mengubah file itu.
  *
- * Ketiga panel berbagi SATU proses + SATU folder data ruangan — seperti
- * tiga tab di satu browser. Itu aman karena ketiganya situs BERBEDA
- * (muse.ai, claude.ai, gemini.google.com): cookie/localStorage
- * dipartisi per origin, jadi login Claude tidak bisa bocor ke Gemini
- * dan sebaliknya. Satu proses juga berarti "Kirim ke semua" dan
- * estafet bisa jalan tanpa IPC antar-proses (3 proses terpisah akan
- * butuh Messenger/AIDL — terlalu rumit untuk versi gampang ini).
- * Trade-off yang disadari: kalau satu panel crash render-nya, panel
- * lain tetap jalan (renderer WebView terpisah per WebView), tapi kalau
- * proses :spaceDiskusi sendiri dimatikan sistem karena RAM, ketiga
- * panel mati bersama — buka lagi ruangannya dan login tetap tersimpan.
+ * Tiap instance Activity menampilkan SATU WebView (panelnya sendiri)
+ * + UI ruangan yang sama (6 tab + bar input + tombol). Pindah tab =
+ * startActivity ke Activity panel tujuan dengan
+ * FLAG_ACTIVITY_REORDER_TO_FRONT — JANGAN pakai launchMode singleTask
+ * untuk panel: singleTask akan MEMATIKAN activity di atas target saat
+ * pindah tab (dan WebView panel itu ikut mati). Semua peluncuran panel
+ * WAJIB lewat switchToPanel / launchRoom yang memakai flag itu.
+ *
+ * Komunikasi antar-panel (kirim ke semua, koreksi, estafet) lewat
+ * broadcast EKSPLISIT (setPackage, aksi DISKUSI_CMD / DISKUSI_RES):
+ * perintah "send" / "read" / "generating" + seq unik, jawaban dibalas
+ * lewat broadcast dengan seq yang sama. Kalau proses panel tujuan
+ * sudah dimatikan sistem, perintah tidak berbalas → timeout jujur
+ * ("timeout") — tidak pernah pura-pura terkirim. Buka lagi tab panel
+ * itu dan panel hidup lagi (login tersimpan di cookie).
+ *
+ * Keluar ruangan (Back tanpa history WebView): broadcast DISKUSI_EXIT
+ * → SEMUA instance panel finish → kembali ke dashboard.
+ *
+ * Estafet TIDAK LAGI memindah tab otomatis (v0.10.0 memindah WebView
+ * yang terlihat tiap giliran — di multi-proses itu berarti meluncurkan
+ * Activity lain tiap giliran dan tombol STOP pindah pemilik). Estafet
+ * jalan di instance tempat ia dimulai; instance lain diberitahu lewat
+ * broadcast DISKUSI_RELAY_STATE + toast ("Estafet sedang jalan...
+ * Buka tab X untuk menghentikan").
+ *
+ * Trade-off yang disadari: 6 proses WebView = RAM lebih besar dari
+ * v0.10.0 (3 panel 1 proses). Kalau sistem mematikan proses panel di
+ * latar belakang karena RAM, panel itu tinggal dibuka lagi dari
+ * tabnya — login tetap tersimpan.
  * =====================================================================
  *
  * KUNCI PIN: gerbang kunci sama seperti SpaceActivity — onCreate dan
  * onResume memeriksa LockStore; kalau terkunci, lempar ke LockActivity
- * (TARGET_DISKUSI) dan ruangan ini ditutup. Tidak ada jalan masuk ke
- * WebView ruangan tanpa buka kunci.
+ * (TARGET_DISKUSI) dan instance panel ini ditutup. Tidak ada jalan
+ * masuk ke WebView ruangan tanpa buka kunci. LockActivity setelah buka
+ * kunci membuka lagi DiskusiMuse1Activity (tab pertama).
  *
- * BATASAN v1 (jujur, bukan bug):
+ * GANTI NAMA PANEL: tekan lama tab → dialog → nama tersimpan di
+ * diskusi_panel_names.json (DiskusiPanelNames) dan dipakai di tab,
+ * picker "Minta dikoreksi", dan picker urutan estafet. Nama default:
+ * Muse 1..Muse 5, Claude.
+ *
+ * BATASAN (jujur, bukan bug):
  * - Panel HANYA untuk chat teks. Tidak ada upload file / download /
  *   izin kamera-mik-lokasi seperti SpaceActivity — mengetuk tombol
  *   lampiran di situs tidak akan membuka apa-apa. Kalau butuh kirim
@@ -69,7 +103,7 @@ import org.json.JSONTokener
  *   resmi dari situs, jadi bisa salah di kasus aneh; tombol STOP
  *   selalu tersedia.
  */
-class DiskusiActivity : Activity() {
+open class DiskusiActivity : Activity() {
 
     companion object {
         /** Awalan pesan koreksi (alur "Minta dikoreksi"). */
@@ -99,6 +133,59 @@ class DiskusiActivity : Activity() {
         private const val MIN_ORDER_SIZE = 2
         private const val MAX_ORDER_SIZE = 4
 
+        // ============ IPC antar-proses panel (broadcast eksplisit) ============
+        const val ACTION_CMD = "com.dorry.multimuse.DISKUSI_CMD"
+        const val ACTION_RES = "com.dorry.multimuse.DISKUSI_RES"
+        const val ACTION_NAMES = "com.dorry.multimuse.DISKUSI_NAMES"
+        const val ACTION_EXIT = "com.dorry.multimuse.DISKUSI_EXIT"
+        const val ACTION_RELAY_STATE = "com.dorry.multimuse.DISKUSI_RELAY_STATE"
+
+        private const val CMD_SEND = "send"
+        private const val CMD_READ = "read"
+        private const val CMD_GENERATING = "generating"
+
+        private const val EXTRA_TARGET = "target"
+        private const val EXTRA_FROM = "from"
+        private const val EXTRA_SEQ = "seq"
+        private const val EXTRA_CMD = "cmd"
+        private const val EXTRA_TEXT = "text"
+        private const val EXTRA_RESULT = "result"
+        private const val EXTRA_RUNNING = "running"
+
+        /** Perintah kirim ke panel lain paling lama menunggu balasan. */
+        private const val CMD_TIMEOUT_SEND_MS = 10_000L
+
+        /** Perintah baca / cek-mengetik paling lama menunggu balasan. */
+        private const val CMD_TIMEOUT_READ_MS = 8_000L
+
+        /** Activity per panel, seurutan dengan DiskusiAdapters.PANELS. */
+        private val PANEL_ACTIVITIES: List<Class<out DiskusiActivity>> = listOf(
+            DiskusiMuse1Activity::class.java,
+            DiskusiMuse2Activity::class.java,
+            DiskusiMuse3Activity::class.java,
+            DiskusiMuse4Activity::class.java,
+            DiskusiMuse5Activity::class.java,
+            DiskusiClaudeActivity::class.java,
+        )
+
+        fun activityClassFor(index: Int): Class<out DiskusiActivity> =
+            PANEL_ACTIVITIES[index]
+
+        /** Buka ruangan: luncurkan keenam panel (urutan terbalik supaya
+         *  Muse 1 berakhir di atas) — semua proses + WebView mulai jalan
+         *  supaya "Kirim ke semua" langsung bisa ke semua panel. */
+        fun launchRoom(context: Context) {
+            val order = listOf(5, 4, 3, 2, 1, 0) // Claude, Muse 5..Muse 1
+            for (i in order) {
+                val intent = Intent(context, activityClassFor(i))
+                    .addFlags(
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                            Intent.FLAG_ACTIVITY_NO_ANIMATION,
+                    )
+                context.startActivity(intent)
+            }
+        }
+
         /** Hasil evaluateJavascript selalu string JSON — buka bungkusnya. */
         fun unquoteJs(raw: String?): String? {
             if (raw == null || raw == "null") return null
@@ -110,9 +197,19 @@ class DiskusiActivity : Activity() {
         }
     }
 
+    /** Index panel yang ditampilkan instance ini (0..5). Di-override
+     *  subclass — JANGAN pernah membuat instance DiskusiActivity
+     *  langsung (tidak ada di manifest). */
+    protected open val panelIndex: Int = 0
+
     private val panels = DiskusiAdapters.PANELS
 
-    private lateinit var webViews: Array<WebView?>
+    /** Nama tampil panel [index] — nama ubahan kalau ada, kalau tidak
+     *  nama default. Dipakai di SEMUA teks yang dilihat pengguna. */
+    private fun displayName(index: Int): String =
+        DiskusiPanelNames.displayName(this, index)
+
+    private var panelWebView: WebView? = null
     private lateinit var tabButtons: Array<Button>
     private lateinit var container: FrameLayout
     private lateinit var progressBar: ProgressBar
@@ -122,7 +219,15 @@ class DiskusiActivity : Activity() {
     private lateinit var btnRelay: Button
     private lateinit var btnStop: Button
 
-    private var currentTab = 0
+    // ================= IPC antar-proses =================
+    private var cmdSeq = System.currentTimeMillis()
+    private val ipcHandler = Handler(Looper.getMainLooper())
+    private data class PendingCmd(
+        val timeoutRunnable: Runnable,
+        val onResult: (String) -> Unit,
+    )
+    private val pendingCmds = mutableMapOf<Long, PendingCmd>()
+    private var ipcReceiver: BroadcastReceiver? = null
 
     // ================= Mode estafet =================
     private enum class RelayState { IDLE, RUNNING }
@@ -168,15 +273,19 @@ class DiskusiActivity : Activity() {
         btnRelay = findViewById(R.id.btn_mode_estafet)
         btnStop = findViewById(R.id.btn_stop_estafet)
 
-        findViewById<Button>(R.id.btn_reload_panel).setOnClickListener { reloadCurrentPanel() }
+        findViewById<Button>(R.id.btn_reload_panel).setOnClickListener { reloadOwnPanel() }
         tabButtons = arrayOf(
             findViewById(R.id.btn_tab_0),
             findViewById(R.id.btn_tab_1),
             findViewById(R.id.btn_tab_2),
+            findViewById(R.id.btn_tab_3),
+            findViewById(R.id.btn_tab_4),
+            findViewById(R.id.btn_tab_5),
         )
         tabButtons.forEachIndexed { index, button ->
-            button.text = panels[index].name
-            button.setOnClickListener { selectTab(index) }
+            button.text = displayName(index)
+            button.setOnClickListener { switchToPanel(index) }
+            button.setOnLongClickListener { showRenameDialog(index); true }
         }
 
         btnSendAll.setOnClickListener { sendToAll() }
@@ -185,24 +294,24 @@ class DiskusiActivity : Activity() {
         btnStop.setOnClickListener { stopRelay("Dihentikan manual.") }
         btnStop.visibility = View.GONE
 
-        // Ketiga WebView dibuat di depan supaya halamannya sudah dimuat saat
-        // Seed pindah tab (dan supaya login tiap panel bertahan selama
-        // ruangan terbuka). Hanya tab aktif yang terlihat.
-        webViews = Array(panels.size) { null }
-        panels.forEachIndexed { index, panel ->
-            val wv = createPanelWebView(panel)
-            webViews[index] = wv
-            container.addView(wv)
-            wv.visibility = if (index == currentTab) View.VISIBLE else View.GONE
-            wv.loadUrl(panel.url)
-        }
-        selectTab(0)
+        registerIpcReceiver()
+
+        // Instance ini HANYA membuat WebView panelnya sendiri — panel
+        // lain hidup di prosesnya masing-masing.
+        val wv = createPanelWebView(panels[panelIndex])
+        panelWebView = wv
+        container.addView(wv)
+        wv.loadUrl(panels[panelIndex].url)
+        refreshTabs()
     }
 
     override fun onResume() {
         super.onResume()
         if (isFinishing) return
-        checkLock()
+        if (checkLock()) return
+        // Nama panel bisa berubah dari instance lain selagi instance ini
+        // di latar — baca segar setiap kali kembali ke depan.
+        if (::tabButtons.isInitialized) refreshTabs()
     }
 
     override fun onPause() {
@@ -211,20 +320,25 @@ class DiskusiActivity : Activity() {
     }
 
     override fun onDestroy() {
-        // Estafet tidak boleh jalan setelah ruangan mati.
+        // Estafet tidak boleh jalan setelah instance pemiliknya mati.
         stopRelayInternal()
-        webViews.forEach { wv ->
+        ipcReceiver?.let {
+            try { unregisterReceiver(it) } catch (e: Exception) { /* sudah dilepas */ }
+            ipcReceiver = null
+        }
+        panelWebView?.let { wv ->
             try {
-                container.removeView(wv)
-                wv?.destroy()
+                if (::container.isInitialized) container.removeView(wv)
+                wv.destroy()
             } catch (e: Exception) {
                 // WebView sudah mati — lanjut.
             }
         }
+        panelWebView = null
         super.onDestroy()
     }
 
-    /** Gerbang kunci v2 — sama seperti SpaceActivity. True = ruangan ditutup. */
+    /** Gerbang kunci v2 — sama seperti SpaceActivity. True = instance ini ditutup. */
     private fun checkLock(): Boolean {
         if (LockStore.needsLock(this)) {
             startActivity(LockActivity.intentFor(this, LockActivity.TARGET_DISKUSI, 0))
@@ -257,7 +371,7 @@ class DiskusiActivity : Activity() {
                 runOnUiThread {
                     Toast.makeText(
                         this@DiskusiActivity,
-                        "Panel ${panel.name} crash — tap ⟳ untuk muat ulang. Login aman.",
+                        "Panel ${displayName(panelIndex)} crash — tap ⟳ untuk muat ulang. Login aman.",
                         Toast.LENGTH_LONG,
                     ).show()
                 }
@@ -273,14 +387,12 @@ class DiskusiActivity : Activity() {
         return wv
     }
 
-    private fun selectTab(index: Int) {
-        if (index !in panels.indices) return
-        currentTab = index
-        webViews.forEachIndexed { i, wv ->
-            wv?.visibility = if (i == index) View.VISIBLE else View.GONE
-        }
+    /** Sorot tab instance ini + perbarui semua label tab (nama bisa
+     *  berubah dari instance lain). */
+    private fun refreshTabs() {
         tabButtons.forEachIndexed { i, button ->
-            val selected = i == index
+            button.text = displayName(i)
+            val selected = i == panelIndex
             button.setBackgroundColor(
                 if (selected) 0xFF0E9F8A.toInt() else 0xFFE0E0E0.toInt(),
             )
@@ -290,24 +402,180 @@ class DiskusiActivity : Activity() {
         }
     }
 
-    private fun reloadCurrentPanel() {
-        val wv = webViews.getOrNull(currentTab) ?: return
-        wv.loadUrl(panels[currentTab].url)
-        Toast.makeText(this, "Memuat ulang panel ${panels[currentTab].name}", Toast.LENGTH_SHORT).show()
+    /** Pindah ke panel lain: bawa Activity panel itu ke depan (atau
+     *  buat kalau prosesnya sudah dimatikan sistem). REORDER_TO_FRONT
+     *  penting — tanpa flag ini, launchMode akan mematikan instance di
+     *  atas target. JANGAN launch panel tanpa flag ini. */
+    private fun switchToPanel(index: Int) {
+        if (index == panelIndex) return
+        val intent = Intent(this, activityClassFor(index))
+            .addFlags(
+                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                    Intent.FLAG_ACTIVITY_NO_ANIMATION,
+            )
+        startActivity(intent)
     }
 
-    // ================= Kirim via adapter JS =================
+    private fun reloadOwnPanel() {
+        val wv = panelWebView ?: return
+        wv.loadUrl(panels[panelIndex].url)
+        Toast.makeText(this, "Memuat ulang panel ${displayName(panelIndex)}", Toast.LENGTH_SHORT).show()
+    }
 
-    /** Kirim [text] ke satu panel. Hasil: "ok" | "ok-enter" |
-     *  "no-input" | "no-send" | "error:<pesan>" | "no-webview". */
-    private fun sendToPanel(index: Int, text: String, onResult: (String) -> Unit) {
-        val wv = webViews.getOrNull(index)
+    /** Tekan lama tab → ganti nama panel (tersimpan, dipakai di semua
+     *  instance). */
+    private fun showRenameDialog(index: Int) {
+        val current = displayName(index)
+        val input = EditText(this).apply {
+            setText(current)
+            setSelection(current.length)
+            filters = arrayOf(InputFilter.LengthFilter(DiskusiPanelNames.MAX_NAME_LENGTH))
+            setPadding(48, 32, 48, 16)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.diskusi_rename_title))
+            .setView(input)
+            .setPositiveButton("Simpan") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isEmpty()) {
+                    Toast.makeText(this, "Nama tidak boleh kosong.", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                if (DiskusiPanelNames.setName(this, index, name)) {
+                    refreshTabs()
+                    sendBroadcast(Intent(ACTION_NAMES).apply { setPackage(packageName) })
+                } else {
+                    Toast.makeText(this, "Nama panel gagal disimpan.", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    // ================= IPC antar-proses =================
+
+    private fun registerIpcReceiver() {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                when (intent.action) {
+                    ACTION_CMD -> {
+                        val target = intent.getIntExtra(EXTRA_TARGET, -1)
+                        if (target != panelIndex) return
+                        val seq = intent.getLongExtra(EXTRA_SEQ, -1L)
+                        val from = intent.getIntExtra(EXTRA_FROM, -1)
+                        when (intent.getStringExtra(EXTRA_CMD)) {
+                            CMD_SEND -> {
+                                val text = intent.getStringExtra(EXTRA_TEXT) ?: ""
+                                sendToOwnPanel(text) { result -> sendResult(seq, from, result) }
+                            }
+                            CMD_READ -> {
+                                readLastFromOwnPanel { result -> sendResult(seq, from, result) }
+                            }
+                            CMD_GENERATING -> {
+                                isGeneratingOwnPanel { generating ->
+                                    sendResult(seq, from, if (generating) "1" else "0")
+                                }
+                            }
+                        }
+                    }
+                    ACTION_RES -> {
+                        // Hanya instance yang mengeluarkan perintah ini yang
+                        // memproses balasannya (seq miliknya).
+                        if (intent.getIntExtra(EXTRA_FROM, -1) != panelIndex) return
+                        val seq = intent.getLongExtra(EXTRA_SEQ, -1L)
+                        val pending = pendingCmds.remove(seq) ?: return
+                        ipcHandler.removeCallbacks(pending.timeoutRunnable)
+                        pending.onResult(intent.getStringExtra(EXTRA_RESULT) ?: "")
+                    }
+                    ACTION_NAMES -> refreshTabs()
+                    ACTION_EXIT -> finish()
+                    ACTION_RELAY_STATE -> {
+                        val running = intent.getBooleanExtra(EXTRA_RUNNING, false)
+                        val owner = intent.getIntExtra(EXTRA_FROM, -1)
+                        if (running && owner != panelIndex && relayState == RelayState.IDLE) {
+                            try {
+                                Toast.makeText(
+                                    this@DiskusiActivity,
+                                    "Estafet sedang jalan (dimulai dari panel ${displayName(owner)}). " +
+                                        "Buka tab ${displayName(owner)} untuk menghentikan.",
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            } catch (e: Exception) {
+                                // Toast best-effort — estafet tetap jalan.
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ipcReceiver = receiver
+        val filter = IntentFilter().apply {
+            addAction(ACTION_CMD)
+            addAction(ACTION_RES)
+            addAction(ACTION_NAMES)
+            addAction(ACTION_EXIT)
+            addAction(ACTION_RELAY_STATE)
+        }
+        registerReceiver(receiver, filter)
+    }
+
+    /** Kirim perintah ke panel lain. Timeout → onResult("timeout"). */
+    private fun sendCommand(
+        target: Int,
+        cmd: String,
+        text: String?,
+        timeoutMs: Long,
+        onResult: (String) -> Unit,
+    ) {
+        val seq = cmdSeq++
+        val timeoutRunnable = Runnable {
+            pendingCmds.remove(seq)
+            onResult("timeout")
+        }
+        pendingCmds[seq] = PendingCmd(timeoutRunnable, onResult)
+        ipcHandler.postDelayed(timeoutRunnable, timeoutMs)
+        val intent = Intent(ACTION_CMD).apply {
+            setPackage(packageName)
+            putExtra(EXTRA_TARGET, target)
+            putExtra(EXTRA_FROM, panelIndex)
+            putExtra(EXTRA_SEQ, seq)
+            putExtra(EXTRA_CMD, cmd)
+            if (text != null) putExtra(EXTRA_TEXT, text)
+        }
+        sendBroadcast(intent)
+    }
+
+    private fun sendResult(seq: Long, requester: Int, result: String) {
+        val intent = Intent(ACTION_RES).apply {
+            setPackage(packageName)
+            putExtra(EXTRA_SEQ, seq)
+            putExtra(EXTRA_FROM, requester)
+            putExtra(EXTRA_RESULT, result)
+        }
+        sendBroadcast(intent)
+    }
+
+    private fun broadcastRelayState(running: Boolean) {
+        sendBroadcast(Intent(ACTION_RELAY_STATE).apply {
+            setPackage(packageName)
+            putExtra(EXTRA_RUNNING, running)
+            putExtra(EXTRA_FROM, panelIndex)
+        })
+    }
+
+    // ================= Kirim / baca via WebView SENDIRI =================
+
+    /** Kirim [text] ke WebView panel instance ini. Hasil: "ok" |
+     *  "ok-enter" | "no-input" | "no-send" | "error:<pesan>" |
+     *  "no-webview". */
+    private fun sendToOwnPanel(text: String, onResult: (String) -> Unit) {
+        val wv = panelWebView
         if (wv == null) {
             onResult("no-webview")
             return
         }
         try {
-            val script = panels[index].adapter.sendScript(JSONObject.quote(text))
+            val script = panels[panelIndex].adapter.sendScript(JSONObject.quote(text))
             wv.evaluateJavascript(script) { raw ->
                 onResult(unquoteJs(raw) ?: "error:tanpa jawaban")
             }
@@ -316,15 +584,16 @@ class DiskusiActivity : Activity() {
         }
     }
 
-    /** Baca pesan asisten terakhir dari satu panel ("") kalau tidak ketemu. */
-    private fun readLastFromPanel(index: Int, onResult: (String) -> Unit) {
-        val wv = webViews.getOrNull(index)
+    /** Baca pesan asisten terakhir dari WebView panel instance ini
+     *  ("") kalau tidak ketemu. */
+    private fun readLastFromOwnPanel(onResult: (String) -> Unit) {
+        val wv = panelWebView
         if (wv == null) {
             onResult("")
             return
         }
         try {
-            wv.evaluateJavascript(panels[index].adapter.readLastScript()) { raw ->
+            wv.evaluateJavascript(panels[panelIndex].adapter.readLastScript()) { raw ->
                 onResult(unquoteJs(raw) ?: "")
             }
         } catch (e: Exception) {
@@ -332,19 +601,60 @@ class DiskusiActivity : Activity() {
         }
     }
 
-    /** "1" kalau panel sedang menjawab, "0" kalau tidak. */
-    private fun isGeneratingPanel(index: Int, onResult: (Boolean) -> Unit) {
-        val wv = webViews.getOrNull(index)
+    /** "1" kalau panel instance ini sedang menjawab, "0" kalau tidak. */
+    private fun isGeneratingOwnPanel(onResult: (Boolean) -> Unit) {
+        val wv = panelWebView
         if (wv == null) {
             onResult(false)
             return
         }
         try {
-            wv.evaluateJavascript(panels[index].adapter.isGeneratingScript()) { raw ->
+            wv.evaluateJavascript(panels[panelIndex].adapter.isGeneratingScript()) { raw ->
                 onResult(unquoteJs(raw) == "1")
             }
         } catch (e: Exception) {
             onResult(false)
+        }
+    }
+
+    // ================= Kirim / baca ke panel MANA PUN =================
+    //
+    // Panel sendiri = langsung ke WebView. Panel lain = perintah broadcast
+    // ke proses panel itu + tunggu balasan (timeout jujur). Pemanggil tidak
+    // perlu tahu bedanya — kecuali baca: null = panel tidak merespons
+    // (timeout), "" = panel merespons tapi tidak ada jawaban terbaca.
+
+    /** Kirim [text] ke panel [index]. Hasil: "ok" | "ok-enter" |
+     *  "no-input" | "no-send" | "error:<pesan>" | "no-webview" |
+     *  "timeout". */
+    private fun sendToPanel(index: Int, text: String, onResult: (String) -> Unit) {
+        if (index == panelIndex) {
+            sendToOwnPanel(text, onResult)
+            return
+        }
+        sendCommand(index, CMD_SEND, text, CMD_TIMEOUT_SEND_MS, onResult)
+    }
+
+    /** Baca pesan asisten terakhir dari panel [index]. null = panel
+     *  tidak merespons (timeout). */
+    private fun readLastFromPanel(index: Int, onResult: (String?) -> Unit) {
+        if (index == panelIndex) {
+            readLastFromOwnPanel { onResult(it) }
+            return
+        }
+        sendCommand(index, CMD_READ, null, CMD_TIMEOUT_READ_MS) { result ->
+            onResult(result)
+        }
+    }
+
+    /** True kalau panel [index] sedang menjawab. Timeout = false. */
+    private fun isGeneratingPanel(index: Int, onResult: (Boolean) -> Unit) {
+        if (index == panelIndex) {
+            isGeneratingOwnPanel(onResult)
+            return
+        }
+        sendCommand(index, CMD_GENERATING, null, CMD_TIMEOUT_READ_MS) { result ->
+            onResult(result == "1")
         }
     }
 
@@ -354,6 +664,7 @@ class DiskusiActivity : Activity() {
             result == "ok" || result == "ok-enter" -> "$panelName: terkirim."
             result == "no-input" -> "$panelName: kotak chat tidak ketemu — mungkin belum login. Buka tab $panelName dan login dulu."
             result == "no-send" -> "$panelName: teks terisi tapi tombol kirim tidak ketemu — tekan Enter / tombol kirim manual di tab $panelName."
+            result == "timeout" -> "$panelName: tidak merespons — mungkin proses panel dimatikan sistem. Buka tab $panelName dulu, lalu coba lagi."
             result.startsWith("error:") -> "$panelName: gagal (${result.removePrefix("error:")})."
             else -> "$panelName: hasil tidak dikenal ($result)."
         }
@@ -373,9 +684,9 @@ class DiskusiActivity : Activity() {
         }
         val results = mutableListOf<String>()
         var done = 0
-        panels.forEachIndexed { index, panel ->
+        panels.forEachIndexed { index, _ ->
             sendToPanel(index, text) { result ->
-                results.add(describeSendResult(panel.name, result))
+                results.add(describeSendResult(displayName(index), result))
                 done++
                 if (done == panels.size) {
                     Toast.makeText(this, results.joinToString("\n"), Toast.LENGTH_LONG).show()
@@ -391,7 +702,7 @@ class DiskusiActivity : Activity() {
             Toast.makeText(this, "Estafet sedang jalan — hentikan dulu.", Toast.LENGTH_SHORT).show()
             return
         }
-        val names = panels.map { it.name }.toTypedArray()
+        val names = panels.indices.map { displayName(it) }.toTypedArray()
         var source = 0
         var target = 1
         AlertDialog.Builder(this)
@@ -402,7 +713,7 @@ class DiskusiActivity : Activity() {
                 AlertDialog.Builder(this)
                     .setTitle("Dikoreksi oleh siapa?")
                     .setSingleChoiceItems(
-                        others.map { panels[it].name }.toTypedArray(), 0,
+                        others.map { displayName(it) }.toTypedArray(), 0,
                     ) { _, _ -> }
                     .setPositiveButton("Minta dikoreksi") { dialog2, _ ->
                         val listView = (dialog2 as AlertDialog).listView
@@ -419,10 +730,10 @@ class DiskusiActivity : Activity() {
 
     private fun runCorrection(source: Int, target: Int) {
         readLastFromPanel(source) { answer ->
-            if (answer.isBlank()) {
+            if (answer.isNullOrBlank()) {
                 Toast.makeText(
                     this,
-                    "Tidak bisa membaca jawaban ${panels[source].name} — mungkin belum ada jawaban, atau panel belum login. Coba lagi setelah AI selesai menjawab.",
+                    "Tidak bisa membaca jawaban ${displayName(source)} — mungkin belum ada jawaban, atau panel belum login. Coba lagi setelah AI selesai menjawab.",
                     Toast.LENGTH_LONG,
                 ).show()
                 return@readLastFromPanel
@@ -432,11 +743,11 @@ class DiskusiActivity : Activity() {
             sendToPanel(target, message) { result ->
                 Toast.makeText(
                     this,
-                    describeSendResult(panels[target].name, result),
+                    describeSendResult(displayName(target), result),
                     Toast.LENGTH_LONG,
                 ).show()
                 if (result == "ok" || result == "ok-enter") {
-                    selectTab(target)
+                    switchToPanel(target)
                 }
             }
         }
@@ -456,6 +767,12 @@ class DiskusiActivity : Activity() {
     // tunggu jawabannya selesai → teruskan ke panel berikut dengan
     // awalan RELAY_PREFIX → begitu sampai giliran habis (urutan × ronde).
     // Berhenti sendiri + tampilkan transkrip. STOP darurat kapan saja.
+    //
+    // PERUBAHAN v0.11.0: estafet TIDAK LAGI memindah tab tiap giliran.
+    // Pemilik estafet = instance tempat estafet dimulai; pindah tab di
+    // tengah estafet berarti instance pemilik jalan di latar (tetap
+    // bekerja) dan tombol STOP hanya ada di instance itu — instance lain
+    // diberi tahu lewat broadcast DISKUSI_RELAY_STATE + toast.
     //
     // "Selesai menjawab" = HEURISTIK (lihat waitForAnswer): teks jawaban
     // terakhir tidak berubah selama 3 pengecekan berturut-turut (4 detik
@@ -501,9 +818,15 @@ class DiskusiActivity : Activity() {
         val chipRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
-        panels.forEachIndexed { index, panel ->
+        panels.forEachIndexed { index, _ ->
             val chip = Button(this).apply {
-                text = panel.name
+                text = displayName(index)
+                textSize = 12f
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    1f,
+                )
                 setOnClickListener {
                     if (order.size >= MAX_ORDER_SIZE) {
                         Toast.makeText(
@@ -514,7 +837,7 @@ class DiskusiActivity : Activity() {
                         return@setOnClickListener
                     }
                     order.add(index)
-                    orderLabel.text = "Urutan: " + order.joinToString(" → ") { panels[it].name }
+                    orderLabel.text = "Urutan: " + order.joinToString(" → ") { displayName(it) }
                 }
             }
             chipRow.addView(chip)
@@ -560,7 +883,7 @@ class DiskusiActivity : Activity() {
         roundsRow.addView(plusBtn)
         root.addView(roundsRow)
         val totalHint = TextView(this).apply {
-            text = "Contoh: Claude → Muse → Claude, 2 ronde = 6 giliran."
+            text = "Contoh: Claude → Muse 1 → Claude, 2 ronde = 6 giliran."
             textSize = 13f
             setPadding(0, 16, 0, 0)
         }
@@ -593,9 +916,10 @@ class DiskusiActivity : Activity() {
         transcript.clear()
         relayState = RelayState.RUNNING
         setRelayUiRunning(true)
+        broadcastRelayState(true)
         Toast.makeText(
             this,
-            "Estafet mulai: ${order.joinToString(" → ") { panels[it].name }}, $rounds ronde " +
+            "Estafet mulai: ${order.joinToString(" → ") { displayName(it) }}, $rounds ronde " +
                 "($relayTotalTurns giliran).",
             Toast.LENGTH_LONG,
         ).show()
@@ -610,8 +934,9 @@ class DiskusiActivity : Activity() {
             return
         }
         val targetIndex = relayOrder[relayTurnIndex % relayOrder.size]
-        val targetName = panels[targetIndex].name
-        selectTab(targetIndex)
+        val targetName = displayName(targetIndex)
+        // v0.11.0: TIDAK pindah tab — estafet jalan di latar dari instance
+        // ini; pengguna tetap di tab tempat estafet dimulai.
         sendToPanel(targetIndex, text) { result ->
             if (relayState != RelayState.RUNNING) return@sendToPanel
             if (result != "ok" && result != "ok-enter") {
@@ -625,6 +950,14 @@ class DiskusiActivity : Activity() {
             // supaya jawaban lama tidak dikira jawaban baru.
             readLastFromPanel(targetIndex) { baseline ->
                 if (relayState != RelayState.RUNNING) return@readLastFromPanel
+                if (baseline == null) {
+                    finishRelay(
+                        "Estafet BERHENTI di giliran ${relayTurnIndex + 1} " +
+                            "($targetName): panel tidak merespons — mungkin prosesnya " +
+                            "dimatikan sistem. Buka tab $targetName lalu ulangi estafet.",
+                    )
+                    return@readLastFromPanel
+                }
                 relayBaseline = baseline
                 relayBaselineSet = true
                 relayLastSnapshot = baseline
@@ -649,7 +982,7 @@ class DiskusiActivity : Activity() {
     /** Satu pengecekan: apakah jawaban panel ini sudah selesai? */
     private fun pollAnswer(targetIndex: Int, self: Runnable) {
         if (relayState != RelayState.RUNNING) return
-        val targetName = panels[targetIndex].name
+        val targetName = displayName(targetIndex)
         if (System.currentTimeMillis() - relayTurnStartMs > ANSWER_TIMEOUT_MS) {
             finishRelay(
                 "Estafet BERHENTI di giliran ${relayTurnIndex + 1} ($targetName): " +
@@ -660,6 +993,14 @@ class DiskusiActivity : Activity() {
         }
         readLastFromPanel(targetIndex) { text ->
             if (relayState != RelayState.RUNNING) return@readLastFromPanel
+            if (text == null) {
+                finishRelay(
+                    "Estafet BERHENTI di giliran ${relayTurnIndex + 1} ($targetName): " +
+                        "panel tidak merespons — mungkin prosesnya dimatikan sistem. " +
+                        "Buka tab $targetName lalu ulangi estafet.",
+                )
+                return@readLastFromPanel
+            }
             isGeneratingPanel(targetIndex) { generating ->
                 if (relayState != RelayState.RUNNING) return@isGeneratingPanel
                 relayPollCount++
@@ -692,7 +1033,7 @@ class DiskusiActivity : Activity() {
     /** Jawaban giliran ini selesai — catat, teruskan ke giliran berikut. */
     private fun onTurnAnswered(targetIndex: Int, answer: String) {
         if (relayState != RelayState.RUNNING) return
-        val targetName = panels[targetIndex].name
+        val targetName = displayName(targetIndex)
         transcript.add(targetName to answer)
         relayPrevAnswer = answer
         relayTurnIndex++
@@ -710,6 +1051,7 @@ class DiskusiActivity : Activity() {
         stopRelayInternal()
         relayState = RelayState.IDLE
         setRelayUiRunning(false)
+        broadcastRelayState(false)
         Toast.makeText(this, "Estafet dihentikan. $reason", Toast.LENGTH_LONG).show()
         showTranscriptDialog("Estafet dihentikan di giliran ${relayTurnIndex + 1} dari $relayTotalTurns.")
     }
@@ -724,6 +1066,7 @@ class DiskusiActivity : Activity() {
         stopRelayInternal()
         relayState = RelayState.IDLE
         setRelayUiRunning(false)
+        broadcastRelayState(false)
         Toast.makeText(this, status, Toast.LENGTH_LONG).show()
         showTranscriptDialog(status)
     }
@@ -782,11 +1125,41 @@ class DiskusiActivity : Activity() {
             stopRelay("Dihentikan dengan tombol Back.")
             return
         }
-        val wv = webViews.getOrNull(currentTab)
+        val wv = panelWebView
         if (wv != null && wv.canGoBack()) {
             wv.goBack()
         } else {
-            super.onBackPressed()
+            // Keluar ruangan: tutup SEMUA instance panel (broadcast),
+            // bukan cuma yang ini — kalau tidak, Back hanya membuka panel
+            // di bawahnya di tumpukan.
+            sendBroadcast(Intent(ACTION_EXIT).apply { setPackage(packageName) })
+            finish()
         }
     }
+}
+
+/** Satu Activity per panel — tiap subclass jalan di prosesnya sendiri
+ *  (lihat manifest). panelIndex = urutan di DiskusiAdapters.PANELS. */
+class DiskusiMuse1Activity : DiskusiActivity() {
+    override val panelIndex = 0
+}
+
+class DiskusiMuse2Activity : DiskusiActivity() {
+    override val panelIndex = 1
+}
+
+class DiskusiMuse3Activity : DiskusiActivity() {
+    override val panelIndex = 2
+}
+
+class DiskusiMuse4Activity : DiskusiActivity() {
+    override val panelIndex = 3
+}
+
+class DiskusiMuse5Activity : DiskusiActivity() {
+    override val panelIndex = 4
+}
+
+class DiskusiClaudeActivity : DiskusiActivity() {
+    override val panelIndex = 5
 }

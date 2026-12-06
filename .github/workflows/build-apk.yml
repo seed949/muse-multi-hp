@@ -1,5 +1,5 @@
 # Fase 3: edge cases (penanganan crash WebView, reset data satu Space, tes kebocoran sesi), release-signed.
-# Diskusi: Ruangan Diskusi (3 AI terisolasi, kirim ke semua, koreksi, estafet) — v0.10.1-diskusi.
+# Diskusi: Ruangan Diskusi (5 panel Muse terisolasi + Claude, kirim ke semua, koreksi, estafet, ganti nama panel) — v0.11.0-diskusi.
 # Pola dari seed949/peanuts-native .github/workflows/build-apk.yml (branch joy-g67-za-locked):
 # ubuntu-24.04, JDK 17 Temurin, sdkmanager install platform + build-tools 36.0.0,
 # ./gradlew assembleRelease, sign dengan apksigner + keystore dari secrets,

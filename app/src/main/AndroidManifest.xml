@@ -118,16 +118,45 @@
             android:launchMode="singleTask"
             android:process=":space7"
             android:configChanges="orientation|screenSize|keyboardHidden" />
-        <!-- Ruangan Diskusi: SATU proses khusus (:spaceDiskusi) untuk
-             ketiga panel — suffix "spaceDiskusi" (lolos guard
-             startsWith("space") di MuseMultiApp), folder data WebView
-             app_webview_spaceDiskusi, terpisah dari Space 1–7.
-             launchMode singleTask seperti Space (anti-duplikat). -->
+        <!-- Ruangan Diskusi: SATU PROSES PER PANEL (v0.11.0) — lima panel
+             Muse login ke situs yang sama (muse.ai), dan cookie WebView
+             dipakai bersama dalam satu proses, jadi lima panel dalam satu
+             proses berarti satu login yang sama. Tiap subclass Activity
+             jalan di prosesnya sendiri (:spaceDiskusiMuse1..5,
+             :spaceDiskusiClaude) dengan folder data WebView sendiri.
+             Suffix lolos guard startsWith("space") di MuseMultiApp.
+             launchMode SENGAJA standard (bukan singleTask): pindah tab
+             memakai FLAG_ACTIVITY_REORDER_TO_FRONT — singleTask akan
+             mematikan activity di atas target saat pindah tab. -->
         <activity
-            android:name=".DiskusiActivity"
+            android:name=".DiskusiMuse1Activity"
             android:exported="false"
-            android:launchMode="singleTask"
-            android:process=":spaceDiskusi"
+            android:process=":spaceDiskusiMuse1"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
+            android:name=".DiskusiMuse2Activity"
+            android:exported="false"
+            android:process=":spaceDiskusiMuse2"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
+            android:name=".DiskusiMuse3Activity"
+            android:exported="false"
+            android:process=":spaceDiskusiMuse3"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
+            android:name=".DiskusiMuse4Activity"
+            android:exported="false"
+            android:process=":spaceDiskusiMuse4"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
+            android:name=".DiskusiMuse5Activity"
+            android:exported="false"
+            android:process=":spaceDiskusiMuse5"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
+            android:name=".DiskusiClaudeActivity"
+            android:exported="false"
+            android:process=":spaceDiskusiClaude"
             android:configChanges="orientation|screenSize|keyboardHidden" />
         <!-- FileProvider untuk foto jepretan kamera saat upload file. -->
         <provider

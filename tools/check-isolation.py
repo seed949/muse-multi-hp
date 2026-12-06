@@ -26,8 +26,8 @@ EXPECTED_CERT_SHA256 = (
     "3C:20:CD:F8:AC:41:93:65:58:3E:D5:14:61:5B:36:CD:EB:A1:A4:E1:"
     "03:20:74:2E:4D:B5:6A:C7:9A:30:9D:DA"
 )
-EXPECTED_VERSION_CODE = 15
-EXPECTED_VERSION_NAME = "0.10.1-diskusi"
+EXPECTED_VERSION_CODE = 16
+EXPECTED_VERSION_NAME = "0.11.0-diskusi"
 EXPECTED_APP_ID = "com.dorry.multimuse"
 
 results = []
@@ -122,12 +122,36 @@ def main():
     check("(c) WebView hanya dibuat di SpaceActivity.kt (bukan dashboard)",
           not bad, f"pelanggar: {bad}" if bad else "MainActivity/Adapter/Shortcuts bersih")
 
-    # ---------- fitur v0.10.0-diskusi: Ruangan Diskusi ----------
-    check("diskusi: manifest — DiskusiActivity di proses :spaceDiskusi",
-          'android:name=".DiskusiActivity"' in manifest
-          and 'android:process=":spaceDiskusi"' in manifest,
-          "satu proses khusus ruangan, folder data app_webview_spaceDiskusi")
-    check("diskusi: suffix 'spaceDiskusi' lolos guard startsWith('space') di MuseMultiApp",
+    # ---------- fitur v0.11.0-diskusi: Ruangan Diskusi (6 panel) ----------
+    diskusi_classes = ["DiskusiMuse1Activity", "DiskusiMuse2Activity",
+                       "DiskusiMuse3Activity", "DiskusiMuse4Activity",
+                       "DiskusiMuse5Activity", "DiskusiClaudeActivity"]
+    diskusi_procs = [":spaceDiskusiMuse1", ":spaceDiskusiMuse2",
+                     ":spaceDiskusiMuse3", ":spaceDiskusiMuse4",
+                     ":spaceDiskusiMuse5", ":spaceDiskusiClaude"]
+    check("diskusi: manifest — 6 activity panel (5 Muse + Claude), proses terpisah",
+          all(f'android:name=".{c}"' in manifest for c in diskusi_classes)
+          and all(f'android:process="{p}"' in manifest for p in diskusi_procs)
+          and 'android:name=".DiskusiActivity"' not in manifest,
+          "satu proses per panel — 5 login muse.ai tidak berbagi cookie")
+    da = (src_main / "java/com/dorry/multimuse/DiskusiAdapters.kt").read_text()
+    check("diskusi: panel = 5x muse.ai + Claude, tanpa Gemini",
+          da.count('"https://muse.ai"') == 5
+          and '"https://claude.ai"' in da
+          and '"https://gemini.google.com"' not in da
+          and 'Panel("muse1"' in da and 'Panel("claude"' in da,
+          "PANELS 6 entri; Gemini dihapus v0.11.0")
+    da_code = strip_comments(
+        (src_main / "java/com/dorry/multimuse/DiskusiActivity.kt").read_text())
+    check("diskusi: 6 subclass panel + IPC broadcast + rename persist",
+          all(f"class {c} : DiskusiActivity()" in da_code for c in diskusi_classes)
+          and "DISKUSI_CMD" in da_code and "DISKUSI_RES" in da_code
+          and "DiskusiPanelNames" in da_code
+          and "setOnLongClickListener" in da_code
+          and "FLAG_ACTIVITY_REORDER_TO_FRONT" in da_code,
+          "subclass per panel, perintah antar-proses, ganti nama tersimpan, "
+          "pindah tab REORDER_TO_FRONT (bukan singleTask)")
+    check("diskusi: suffix panel lolos guard startsWith('space') di MuseMultiApp",
           '"space"' in app_code,
           "guard yang sama — tanpa mengubah MuseMultiApp")
 
@@ -256,9 +280,10 @@ def main():
           and 'android:scheme="https"' in manifest
           and 'android:mimeType="text/plain"' in manifest,
           "muncul di pemilih saat buka tautan dari WhatsApp/Telegram/browser")
-    check("v2: manifest — 7 SpaceActivity launchMode singleTask",
-          manifest.count('android:launchMode="singleTask"') == 9,
-          "7 SpaceActivity + OpenLinkActivity + DiskusiActivity singleTask (anti-duplikat)")
+    check("v2: manifest — 7 SpaceActivity + OpenLinkActivity launchMode singleTask",
+          manifest.count('android:launchMode="singleTask"') == 8,
+          "7 SpaceActivity + OpenLinkActivity singleTask (panel Diskusi sengaja "
+          "standard + REORDER_TO_FRONT — singleTask akan mematikan panel di atas target)")
 
     # ---------- fitur v2: notifikasi per Space (lokal, BUKAN push) ----------
     # Hasil penyelidikan (lihat SpaceNotifier.kt): WebView tidak bisa
@@ -319,7 +344,7 @@ def main():
 
     # ---------- versi + applicationId ----------
     gradle = (repo / "app/build.gradle.kts").read_text()
-    check("update flow: versionCode 15, versionName 0.10.1-diskusi, appId tetap",
+    check(f"update flow: versionCode {EXPECTED_VERSION_CODE}, versionName {EXPECTED_VERSION_NAME}, appId tetap",
           f"versionCode = {EXPECTED_VERSION_CODE}" in gradle
           and f'versionName = "{EXPECTED_VERSION_NAME}"' in gradle
           and f'applicationId = "{EXPECTED_APP_ID}"' in gradle)
@@ -345,11 +370,17 @@ def main():
                     return (needle.encode() in manifest_bytes
                             or needle.encode("utf-16-le") in manifest_bytes)
 
-                check("APK manifest: 7 SpaceActivity + 7 proses + versi 0.10.1-diskusi + OpenLinkActivity + DiskusiActivity + izin notifikasi",
+                check("APK manifest: 7 SpaceActivity + 7 proses + versi 0.11.0-diskusi + OpenLinkActivity + 6 panel Diskusi + izin notifikasi",
                       all(in_bytes(f"SpaceActivity{n}") for n in range(1, 8))
                       and all(in_bytes(f":space{n}") for n in range(1, 8))
-                      and in_bytes("DiskusiActivity")
-                      and in_bytes(":spaceDiskusi")
+                      and all(in_bytes(c) for c in
+                              ["DiskusiMuse1Activity", "DiskusiMuse2Activity",
+                               "DiskusiMuse3Activity", "DiskusiMuse4Activity",
+                               "DiskusiMuse5Activity", "DiskusiClaudeActivity"])
+                      and all(in_bytes(p) for p in
+                              [":spaceDiskusiMuse1", ":spaceDiskusiMuse2",
+                               ":spaceDiskusiMuse3", ":spaceDiskusiMuse4",
+                               ":spaceDiskusiMuse5", ":spaceDiskusiClaude"])
                       and in_bytes(EXPECTED_VERSION_NAME)
                       and in_bytes("LockActivity")
                       and in_bytes("OpenLinkActivity")
@@ -367,7 +398,8 @@ def main():
                                "SHA-256", "SpaceBackup", "OpenLinkActivity",
                                "open_url", "Buka tautan di Space mana?",
                                "SpaceNotifier", "Ada perubahan di",
-                               "DiskusiActivity", "Mode estafet"):
+                               "DiskusiActivity", "Mode estafet",
+                               "DISKUSI_CMD", "diskusi_panel_names.json"):
                     check(f"APK dex: berisi {needle}", needle.encode() in dex)
             except zipfile.BadZipFile:
                 check("APK: file zip valid", False)

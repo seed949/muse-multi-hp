@@ -212,34 +212,16 @@ object DiskusiAdapters {
         ),
     )
 
-    /** Gemini (https://gemini.google.com) — composer contenteditable. */
-    val Gemini: SiteAdapter = GenericAdapter(
-        composer = listOf(
-            "div[contenteditable='true']",
-            "textarea[aria-label*='prompt' i]",
-            "div[role='textbox']",
-        ),
-        send = listOf(
-            "button[aria-label='Send message']",
-            "button[aria-label*='Send' i]",
-            "button[aria-label*='Kirim' i]",
-        ),
-        messages = listOf(
-            "message-content",
-            "[class*='model-response-text']",
-            "[class*='model-response']",
-            ".markdown",
-        ),
-        stop = listOf(
-            "button[aria-label*='Stop' i]",
-            "button[aria-label*='Berhenti' i]",
-        ),
-    )
-
-    /** Tiga panel tetap ruangan, sesuai urutan tab di layar. */
+    /** Enam panel tetap ruangan, sesuai urutan tab di layar: lima Muse
+     *  (login terpisah — tiap panel jalan di prosesnya sendiri, lihat
+     *  DiskusiActivity) + Claude. Gemini DIHAPUS di v0.11.0 atas
+     *  keputusan Seed (ruangan 6 tab: 5 Muse + Claude). */
     val PANELS: List<Panel> = listOf(
-        Panel("dorry", "Muse", "https://muse.ai", Muse),
+        Panel("muse1", "Muse 1", "https://muse.ai", Muse),
+        Panel("muse2", "Muse 2", "https://muse.ai", Muse),
+        Panel("muse3", "Muse 3", "https://muse.ai", Muse),
+        Panel("muse4", "Muse 4", "https://muse.ai", Muse),
+        Panel("muse5", "Muse 5", "https://muse.ai", Muse),
         Panel("claude", "Claude", "https://claude.ai", Claude),
-        Panel("gemini", "Gemini", "https://gemini.google.com", Gemini),
     )
 }

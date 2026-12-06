@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Ruangan Diskusi: 3 panel AI sebagai TAB (bukan berdampingan — layar
+<!-- Ruangan Diskusi: 6 panel AI sebagai TAB (bukan berdampingan — layar
      HP terlalu sempit), bar input bersama di bawah.
-     WebView dibuat dari kode (DiskusiActivity) supaya ketiganya hidup
-     dalam proses :spaceDiskusi yang sama; wadah di sini hanya FrameLayout. -->
+     v0.11.0: tiap tab = Activity sendiri di prosesnya sendiri (satu
+     WebView per proses, lihat DiskusiActivity); wadah di sini hanya
+     FrameLayout untuk WebView panel instance ini. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -37,7 +38,7 @@
 
     </LinearLayout>
 
-    <!-- Tab 3 panel: Muse / Claude / Gemini -->
+    <!-- Tab 6 panel: Muse 1–5 / Claude. Tekan lama tab untuk ganti nama. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -49,23 +50,65 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginEnd="4dp"
-            android:text="Muse" />
+            android:layout_marginEnd="2dp"
+            android:textSize="12sp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text="Muse 1" />
 
         <Button
             android:id="@+id/btn_tab_1"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginEnd="4dp"
-            android:text="Claude" />
+            android:layout_marginEnd="2dp"
+            android:textSize="12sp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text="Muse 2" />
 
         <Button
             android:id="@+id/btn_tab_2"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Gemini" />
+            android:layout_marginEnd="2dp"
+            android:textSize="12sp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text="Muse 3" />
+
+        <Button
+            android:id="@+id/btn_tab_3"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginEnd="2dp"
+            android:textSize="12sp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text="Muse 4" />
+
+        <Button
+            android:id="@+id/btn_tab_4"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginEnd="2dp"
+            android:textSize="12sp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text="Muse 5" />
+
+        <Button
+            android:id="@+id/btn_tab_5"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textSize="12sp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text="Claude" />
 
     </LinearLayout>
 
