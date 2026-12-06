@@ -25,7 +25,7 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 /**
- * Ruangan Diskusi — satu ruangan, tiga AI (Dorry, Claude, Gemini),
+ * Ruangan Diskusi — satu ruangan, tiga AI (Muse, Claude, Gemini),
  * seperti grup WA: tiap AI satu panel (tab), satu bar input bersama di
  * bawah, tombol "Kirim ke semua", alur "Minta dikoreksi", dan Mode
  * Estafet (AI saling menanggapi berantai).
@@ -560,7 +560,7 @@ class DiskusiActivity : Activity() {
         roundsRow.addView(plusBtn)
         root.addView(roundsRow)
         val totalHint = TextView(this).apply {
-            text = "Contoh: Claude → Dorry → Claude, 2 ronde = 6 giliran."
+            text = "Contoh: Claude → Muse → Claude, 2 ronde = 6 giliran."
             textSize = 13f
             setPadding(0, 16, 0, 0)
         }

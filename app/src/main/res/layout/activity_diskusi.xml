@@ -37,7 +37,7 @@
 
     </LinearLayout>
 
-    <!-- Tab 3 panel: Dorry / Claude / Gemini -->
+    <!-- Tab 3 panel: Muse / Claude / Gemini -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -50,7 +50,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginEnd="4dp"
-            android:text="Dorry" />
+            android:text="Muse" />
 
         <Button
             android:id="@+id/btn_tab_1"

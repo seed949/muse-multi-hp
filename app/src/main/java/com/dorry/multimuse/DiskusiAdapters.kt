@@ -178,7 +178,7 @@ object DiskusiAdapters {
     // atas). Urutan = yang paling spesifik dulu, yang generik terakhir.
     // ------------------------------------------------------------------
 
-    /** Dorry — Muse web (https://muse.ai). */
+    /** Muse — Muse web (https://muse.ai). */
     val Muse: SiteAdapter = GenericAdapter(
         composer = listOf("textarea", "[contenteditable='true']", "div[role='textbox']"),
         send = listOf(
@@ -238,7 +238,7 @@ object DiskusiAdapters {
 
     /** Tiga panel tetap ruangan, sesuai urutan tab di layar. */
     val PANELS: List<Panel> = listOf(
-        Panel("dorry", "Dorry", "https://muse.ai", Muse),
+        Panel("dorry", "Muse", "https://muse.ai", Muse),
         Panel("claude", "Claude", "https://claude.ai", Claude),
         Panel("gemini", "Gemini", "https://gemini.google.com", Gemini),
     )

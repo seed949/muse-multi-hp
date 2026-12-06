@@ -26,8 +26,8 @@ EXPECTED_CERT_SHA256 = (
     "3C:20:CD:F8:AC:41:93:65:58:3E:D5:14:61:5B:36:CD:EB:A1:A4:E1:"
     "03:20:74:2E:4D:B5:6A:C7:9A:30:9D:DA"
 )
-EXPECTED_VERSION_CODE = 14
-EXPECTED_VERSION_NAME = "0.10.0-diskusi"
+EXPECTED_VERSION_CODE = 15
+EXPECTED_VERSION_NAME = "0.10.1-diskusi"
 EXPECTED_APP_ID = "com.dorry.multimuse"
 
 results = []
@@ -319,7 +319,7 @@ def main():
 
     # ---------- versi + applicationId ----------
     gradle = (repo / "app/build.gradle.kts").read_text()
-    check("update flow: versionCode 14, versionName 0.10.0-diskusi, appId tetap",
+    check("update flow: versionCode 15, versionName 0.10.1-diskusi, appId tetap",
           f"versionCode = {EXPECTED_VERSION_CODE}" in gradle
           and f'versionName = "{EXPECTED_VERSION_NAME}"' in gradle
           and f'applicationId = "{EXPECTED_APP_ID}"' in gradle)
@@ -345,7 +345,7 @@ def main():
                     return (needle.encode() in manifest_bytes
                             or needle.encode("utf-16-le") in manifest_bytes)
 
-                check("APK manifest: 7 SpaceActivity + 7 proses + versi 0.10.0-diskusi + OpenLinkActivity + DiskusiActivity + izin notifikasi",
+                check("APK manifest: 7 SpaceActivity + 7 proses + versi 0.10.1-diskusi + OpenLinkActivity + DiskusiActivity + izin notifikasi",
                       all(in_bytes(f"SpaceActivity{n}") for n in range(1, 8))
                       and all(in_bytes(f":space{n}") for n in range(1, 8))
                       and in_bytes("DiskusiActivity")
