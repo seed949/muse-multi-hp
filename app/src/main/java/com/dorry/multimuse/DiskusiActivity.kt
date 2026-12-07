@@ -2,109 +2,76 @@ package com.dorry.multimuse
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.InputFilter
+import android.util.Log
 import android.view.View
-import android.webkit.RenderProcessGoneDetail
-import android.webkit.WebChromeClient
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.content.ContextCompat
-import org.json.JSONObject
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import org.json.JSONTokener
 
 /**
- * Ruangan Diskusi — satu ruangan, enam panel (5 Muse + Claude),
- * seperti grup WA: tiap AI satu panel (tab), satu bar input bersama di
- * bawah, tombol "Kirim ke semua", alur "Minta dikoreksi", dan Mode
- * Estafet (AI saling menanggapi berantai). Panel bisa diganti namanya
- * (tekan lama tab).
+ * Ruangan Diskusi v0.12.0 — SATU layar chat grup ala WhatsApp.
  *
- * =====================================================================
- * ISOLASI — baca sebelum mengubah proses/layout:
- * v0.11.0: SATU PROSES PER PANEL — bukan lagi satu proses ruangan.
- * Alasannya: lima panel Muse login ke SITUS YANG SAMA (muse.ai), dan
- * cookie WebView dipakai bersama dalam satu proses — lima panel dalam
- * satu proses berarti lima login yang sama (satu login menimpa yang
- * lain). Jadi tiap panel adalah subclass Activity sendiri di prosesnya
- * sendiri (:spaceDiskusiMuse1..5, :spaceDiskusiClaude) dengan suffix
- * data WebView sendiri (app_webview_spaceDiskusiMuse1, dst.).
- * Suffix-suffix itu lolos guard startsWith("space") yang sudah ada di
- * MuseMultiApp — TANPA mengubah file itu.
+ * TIDAK ADA panel/tab sama sekali. Satu daftar chat native
+ * (RecyclerView) dengan nama pengirim (Seed, Muse 1-5, Claude). Seed
+ * ketik sekali di kolom bawah, pesan terkirim ke semua AI, balasan
+ * muncul di thread yang sama. Pengguna TIDAK PERNAH melihat
+ * tab/panel/WebView di layar diskusi.
  *
- * Tiap instance Activity menampilkan SATU WebView (panelnya sendiri)
- * + UI ruangan yang sama (6 tab + bar input + tombol). Pindah tab =
- * startActivity ke Activity panel tujuan dengan
- * FLAG_ACTIVITY_REORDER_TO_FRONT — JANGAN pakai launchMode singleTask
- * untuk panel: singleTask akan MEMATIKAN activity di atas target saat
- * pindah tab (dan WebView panel itu ikut mati). Semua peluncuran panel
- * WAJIB lewat switchToPanel / launchRoom yang memakai flag itu.
+ * WebView tiap AI tetap berjalan TERSEMBUNYI di background
+ * (DiskusiWorkerPool: 6 WebView 1x1 px INVISIBLE dalam satu
+ * DiskusiActivity, SATU proses utama + SATU folder data WebView bersama
+ * — default app_webview). Kelima worker Muse BERBAGI SATU login Muse;
+ * Claude login sekali juga. Login dilakukan SEKALI per layanan di
+ * dashboard (DiskusiLoginActivity) — tidak ada lagi login per panel.
+ * IPC broadcast antar-proses v0.11.1 DIHAPUS total; tidak ada receiver
+ * sama sekali di Diskusi v0.12.0.
  *
- * Komunikasi antar-panel (kirim ke semua, koreksi, estafet) lewat
- * broadcast EKSPLISIT (setPackage, aksi DISKUSI_CMD / DISKUSI_RES):
- * perintah "send" / "read" / "generating" + seq unik, jawaban dibalas
- * lewat broadcast dengan seq yang sama. Kalau proses panel tujuan
- * sudah dimatikan sistem, perintah tidak berbalas → timeout jujur
- * ("timeout") — tidak pernah pura-pura terkirim. Buka lagi tab panel
- * itu dan panel hidup lagi (login tersimpan di cookie).
- *
- * Keluar ruangan (Back tanpa history WebView): broadcast DISKUSI_EXIT
- * → SEMUA instance panel finish → kembali ke dashboard.
- *
- * Estafet TIDAK LAGI memindah tab otomatis (v0.10.0 memindah WebView
- * yang terlihat tiap giliran — di multi-proses itu berarti meluncurkan
- * Activity lain tiap giliran dan tombol STOP pindah pemilik). Estafet
- * jalan di instance tempat ia dimulai; instance lain diberitahu lewat
- * broadcast DISKUSI_RELAY_STATE + toast ("Estafet sedang jalan...
- * Buka tab X untuk menghentikan").
- *
- * Trade-off yang disadari: 6 proses WebView = RAM lebih besar dari
- * v0.10.0 (3 panel 1 proses). Kalau sistem mematikan proses panel di
- * latar belakang karena RAM, panel itu tinggal dibuka lagi dari
- * tabnya — login tetap tersimpan.
- * =====================================================================
+ * Pengiriman TERVERIFIKASI: sukses hanya setelah pesan user benar-benar
+ * muncul di DOM worker itu (lihat DiskusiWorkerPool.send). "ok-enter"
+ * TIDAK PERNAH dianggap sukses. Kegagalan tampil sebagai BARIS SISTEM
+ * di thread ("Muse 3: tidak terkirim — <sebab>"), bukan cuma toast.
  *
  * KUNCI PIN: gerbang kunci sama seperti SpaceActivity — onCreate dan
  * onResume memeriksa LockStore; kalau terkunci, lempar ke LockActivity
- * (TARGET_DISKUSI) dan instance panel ini ditutup. Tidak ada jalan
- * masuk ke WebView ruangan tanpa buka kunci. LockActivity setelah buka
- * kunci membuka lagi DiskusiMuse1Activity (tab pertama).
+ * (TARGET_DISKUSI). Tidak ada jalan masuk ke ruangan tanpa buka kunci.
  *
- * GANTI NAMA PANEL: tekan lama tab → dialog → nama tersimpan di
- * diskusi_panel_names.json (DiskusiPanelNames) dan dipakai di tab,
- * picker "Minta dikoreksi", dan picker urutan estafet. Nama default:
- * Muse 1..Muse 5, Claude.
+ * GANTI NAMA WORKER: tekan lama chip status AI di atas thread → dialog
+ * → nama tersimpan di diskusi_panel_names.json (DiskusiPanelNames) dan
+ * dipakai di thread, chip, dan picker.
  *
  * BATASAN (jujur, bukan bug):
- * - Panel HANYA untuk chat teks. Tidak ada upload file / download /
- *   izin kamera-mik-lokasi seperti SpaceActivity — mengetuk tombol
- *   lampiran di situs tidak akan membuka apa-apa. Kalau butuh kirim
- *   file, pakai Space biasa.
+ * - Ruangan HANYA untuk chat teks. Tidak ada upload file / download /
+ *   izin kamera-mik-lokasi — mengetuk tombol lampiran di situs tidak
+ *   akan membuka apa-apa (WebView tersembunyi). Kalau butuh kirim file,
+ *   pakai Space biasa.
  * - Adapter JS per situs ada di DiskusiAdapters.kt dan FRAGILE (DOM
- *   situs bisa berubah). Kalau tombol kirim tidak bekerja di satu
- *   panel, ketik manual di panel itu — panel tetap WebView biasa.
+ *   situs bisa berubah). Selector DOM live TIDAK BISA diverifikasi dari
+ *   repo — adapter defensif + verifikasi kirim + laporan jujur adalah
+ *   mitigasinya.
  * - Mode estafet memakai HEURISTIK selesai (teks jawaban stabil +
- *   tidak ada tombol Stop) — lihat [waitForAnswer]. Bukan deteksi
+ *   tidak ada tombol Stop) — lihat [startAnswerPoll]. Bukan deteksi
  *   resmi dari situs, jadi bisa salah di kasus aneh; tombol STOP
  *   selalu tersedia.
+ * - Gate percakapan berbeda (§2.2 rencana): kelima worker Muse HARUS
+ *   berada di 5 percakapan berbeda — diverifikasi live di HP Seed
+ *   (probe W1-W5), bukan dari sini.
  */
-open class DiskusiActivity : Activity() {
+class DiskusiActivity : Activity(), DiskusiWorkerPool.Listener {
 
     companion object {
         /** Awalan pesan koreksi (alur "Minta dikoreksi"). */
@@ -115,77 +82,34 @@ open class DiskusiActivity : Activity() {
         private const val RELAY_PREFIX = "Lanjutkan / tanggapi jawaban ini:"
 
         /** Jawaban yang diteruskan dipotong di sini supaya tidak membanjiri
-         *  kotak input panel tujuan. */
+         *  kotak input worker tujuan. */
         private const val MAX_FORWARD_CHARS = 4000
 
-        /** Estafet: jeda antar pengecekan jawaban. */
+        /** Estafet / tunggu jawaban: jeda antar pengecekan jawaban. */
         private const val POLL_MS = 4000L
 
         /** Jawaban dianggap selesai kalau teksnya tidak berubah selama
          *  ini banyak pengecekan berturut-turut DAN tidak ada tombol Stop. */
         private const val STABLE_POLLS_TO_DONE = 3
 
-        /** Satu giliran estafet paling lama menunggu jawaban. */
+        /** Satu giliran / satu jawaban paling lama ditunggu. */
         private const val ANSWER_TIMEOUT_MS = 150_000L
 
-        /** Batas keras: ronde 1..3, urutan 2..4 panel, total giliran <= 12.
+        /** Batas keras: ronde 1..3, urutan 2..4 worker, total giliran <= 12.
          *  Estafet TIDAK PERNAH jalan tanpa batas. */
         const val MAX_RELAY_ROUNDS = 3
         private const val MIN_ORDER_SIZE = 2
         private const val MAX_ORDER_SIZE = 4
 
-        // ============ IPC antar-proses panel (broadcast eksplisit) ============
-        const val ACTION_CMD = "com.dorry.multimuse.DISKUSI_CMD"
-        const val ACTION_RES = "com.dorry.multimuse.DISKUSI_RES"
-        const val ACTION_NAMES = "com.dorry.multimuse.DISKUSI_NAMES"
-        const val ACTION_EXIT = "com.dorry.multimuse.DISKUSI_EXIT"
-        const val ACTION_RELAY_STATE = "com.dorry.multimuse.DISKUSI_RELAY_STATE"
+        /** Jeda antar pengiriman ke worker saat "Kirim ke semua" —
+         *  kirim berurutan supaya tidak 6x ke 1 akun dalam 1 detik
+         *  (risiko rate-limit / CAPTCHA situs). */
+        private const val SEND_STAGGER_MS = 800L
 
-        private const val CMD_SEND = "send"
-        private const val CMD_READ = "read"
-        private const val CMD_GENERATING = "generating"
+        private const val REQ_LOGIN_MUSE = 3001
+        private const val REQ_LOGIN_CLAUDE = 3002
 
-        private const val EXTRA_TARGET = "target"
-        private const val EXTRA_FROM = "from"
-        private const val EXTRA_SEQ = "seq"
-        private const val EXTRA_CMD = "cmd"
-        private const val EXTRA_TEXT = "text"
-        private const val EXTRA_RESULT = "result"
-        private const val EXTRA_RUNNING = "running"
-
-        /** Perintah kirim ke panel lain paling lama menunggu balasan. */
-        private const val CMD_TIMEOUT_SEND_MS = 10_000L
-
-        /** Perintah baca / cek-mengetik paling lama menunggu balasan. */
-        private const val CMD_TIMEOUT_READ_MS = 8_000L
-
-        /** Activity per panel, seurutan dengan DiskusiAdapters.PANELS. */
-        private val PANEL_ACTIVITIES: List<Class<out DiskusiActivity>> = listOf(
-            DiskusiMuse1Activity::class.java,
-            DiskusiMuse2Activity::class.java,
-            DiskusiMuse3Activity::class.java,
-            DiskusiMuse4Activity::class.java,
-            DiskusiMuse5Activity::class.java,
-            DiskusiClaudeActivity::class.java,
-        )
-
-        fun activityClassFor(index: Int): Class<out DiskusiActivity> =
-            PANEL_ACTIVITIES[index]
-
-        /** Buka ruangan: luncurkan keenam panel (urutan terbalik supaya
-         *  Muse 1 berakhir di atas) — semua proses + WebView mulai jalan
-         *  supaya "Kirim ke semua" langsung bisa ke semua panel. */
-        fun launchRoom(context: Context) {
-            val order = listOf(5, 4, 3, 2, 1, 0) // Claude, Muse 5..Muse 1
-            for (i in order) {
-                val intent = Intent(context, activityClassFor(i))
-                    .addFlags(
-                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                            Intent.FLAG_ACTIVITY_NO_ANIMATION,
-                    )
-                context.startActivity(intent)
-            }
-        }
+        private const val TAG_RELAY = "DiskusiRelay"
 
         /** Hasil evaluateJavascript selalu string JSON — buka bungkusnya. */
         fun unquoteJs(raw: String?): String? {
@@ -198,39 +122,40 @@ open class DiskusiActivity : Activity() {
         }
     }
 
-    /** Index panel yang ditampilkan instance ini (0..5). Di-override
-     *  subclass — JANGAN pernah membuat instance DiskusiActivity
-     *  langsung (tidak ada di manifest). */
-    protected open val panelIndex: Int = 0
+    // ================= UI =================
 
-    private val panels = DiskusiAdapters.PANELS
-
-    /** Nama tampil panel [index] — nama ubahan kalau ada, kalau tidak
-     *  nama default. Dipakai di SEMUA teks yang dilihat pengguna. */
-    private fun displayName(index: Int): String =
-        DiskusiPanelNames.displayName(this, index)
-
-    private var panelWebView: WebView? = null
-    private lateinit var tabButtons: Array<Button>
-    private lateinit var container: FrameLayout
-    private lateinit var progressBar: ProgressBar
+    private lateinit var threadRecycler: RecyclerView
+    private lateinit var threadAdapter: DiskusiThreadAdapter
+    private lateinit var hiddenContainer: FrameLayout
     private lateinit var inputText: EditText
     private lateinit var btnSendAll: Button
     private lateinit var btnCorrect: Button
     private lateinit var btnRelay: Button
     private lateinit var btnStop: Button
+    private lateinit var btnCopy: Button
+    private lateinit var chips: Array<TextView>
+    private lateinit var statusLine: TextView
 
-    // ================= IPC antar-proses =================
-    private var cmdSeq = System.currentTimeMillis()
-    private val ipcHandler = Handler(Looper.getMainLooper())
-    private data class PendingCmd(
-        val timeoutRunnable: Runnable,
-        val onResult: (String) -> Unit,
-    )
-    private val pendingCmds = mutableMapOf<Long, PendingCmd>()
-    private var ipcReceiver: BroadcastReceiver? = null
+    private val uiHandler = Handler(Looper.getMainLooper())
+
+    /** Nama tampil worker [index] — nama ubahan kalau ada, kalau tidak
+     *  nama default. Dipakai di SEMUA teks yang dilihat pengguna. */
+    private fun displayName(index: Int): String =
+        DiskusiPanelNames.displayName(this, index)
+
+    // ================= Worker pool + status =================
+
+    private var pool: DiskusiWorkerPool? = null
+
+    private enum class ChipState { LOADING, READY, LOGGED_OUT, WAITING, ERROR }
+
+    private val chipStates = Array(6) { ChipState.LOADING }
+
+    /** Hasil probe login terakhir per worker: true / false / null (unknown). */
+    private val loginKnown = arrayOfNulls<Boolean>(6)
 
     // ================= Mode estafet =================
+
     private enum class RelayState { IDLE, RUNNING }
 
     private var relayState = RelayState.IDLE
@@ -239,15 +164,28 @@ open class DiskusiActivity : Activity() {
     private var relayRounds = 2
     private var relayTurnIndex = 0
     private var relayTotalTurns = 0
-    private var relayPrevAnswer = ""
-    private var relayTurnStartMs = 0L
-    private var relayPollCount = 0
-    private var relayStableCount = 0
-    private var relayBaseline = ""
-    private var relayBaselineSet = false
-    private var relayLastSnapshot = ""
+    private var relayCurrentTarget = -1
     private val transcript = mutableListOf<Pair<String, String>>()
-    private var relayPollRunnable: Runnable? = null
+
+    // ================= Tunggu jawaban (kirim-ke-semua + estafet) =================
+
+    /** Satu polling jawaban per worker — dipakai paralel oleh
+     *  "Kirim ke semua" (satu per worker) dan estafet (satu yang aktif). */
+    private data class AnswerPoll(
+        var baseline: String,
+        var baselineSet: Boolean,
+        var lastSnapshot: String,
+        var stableCount: Int,
+        var pollCount: Int,
+        var startMs: Long,
+        var runnable: Runnable?,
+        var onDone: ((String) -> Unit)?,
+        var onTimeout: (() -> Unit)?,
+    )
+
+    private val answerPolls = mutableMapOf<Int, AnswerPoll>()
+
+    // ================= Siklus hidup =================
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -266,53 +204,69 @@ open class DiskusiActivity : Activity() {
         if (checkLock()) return
 
         setContentView(R.layout.activity_diskusi)
-        container = findViewById(R.id.diskusi_webview_container)
-        progressBar = findViewById(R.id.diskusi_progress)
+        hiddenContainer = findViewById(R.id.diskusi_hidden_webviews)
+        threadRecycler = findViewById(R.id.diskusi_thread)
         inputText = findViewById(R.id.diskusi_input)
         btnSendAll = findViewById(R.id.btn_kirim_semua)
         btnCorrect = findViewById(R.id.btn_minta_koreksi)
         btnRelay = findViewById(R.id.btn_mode_estafet)
         btnStop = findViewById(R.id.btn_stop_estafet)
-
-        findViewById<Button>(R.id.btn_reload_panel).setOnClickListener { reloadOwnPanel() }
-        tabButtons = arrayOf(
-            findViewById(R.id.btn_tab_0),
-            findViewById(R.id.btn_tab_1),
-            findViewById(R.id.btn_tab_2),
-            findViewById(R.id.btn_tab_3),
-            findViewById(R.id.btn_tab_4),
-            findViewById(R.id.btn_tab_5),
+        btnCopy = findViewById(R.id.btn_salin_transkrip)
+        statusLine = findViewById(R.id.diskusi_status_line)
+        chips = arrayOf(
+            findViewById(R.id.chip_0),
+            findViewById(R.id.chip_1),
+            findViewById(R.id.chip_2),
+            findViewById(R.id.chip_3),
+            findViewById(R.id.chip_4),
+            findViewById(R.id.chip_5),
         )
-        tabButtons.forEachIndexed { index, button ->
-            button.text = displayName(index)
-            button.setOnClickListener { switchToPanel(index) }
-            button.setOnLongClickListener { showRenameDialog(index); true }
+
+        threadAdapter = DiskusiThreadAdapter()
+        threadRecycler.layoutManager = LinearLayoutManager(this).apply {
+            stackFromEnd = true
         }
+        threadRecycler.adapter = threadAdapter
+
+        chips.forEachIndexed { index, chip ->
+            chip.setOnClickListener { onChipClicked(index) }
+            chip.setOnLongClickListener { showRenameDialog(index); true }
+        }
+        refreshChips()
 
         btnSendAll.setOnClickListener { sendToAll() }
         btnCorrect.setOnClickListener { showCorrectionDialog() }
         btnRelay.setOnClickListener { showRelayDialog() }
         btnStop.setOnClickListener { stopRelay("Dihentikan manual.") }
         btnStop.visibility = View.GONE
+        btnCopy.setOnClickListener { copyTranscript() }
 
-        registerIpcReceiver()
+        addToThread(
+            DiskusiThreadAdapter.ChatMessage.system(
+                "Selamat datang di Ruangan Diskusi — pesanmu dikirim ke 5 Muse + Claude. " +
+                    "Login sekali untuk Muse dan sekali untuk Claude di dashboard.",
+            ),
+        )
 
-        // Instance ini HANYA membuat WebView panelnya sendiri — panel
-        // lain hidup di prosesnya masing-masing.
-        val wv = createPanelWebView(panels[panelIndex])
-        panelWebView = wv
-        container.addView(wv)
-        wv.loadUrl(panels[panelIndex].url)
-        refreshTabs()
+        // Enam WebView tersembunyi, satu proses, satu folder data bersama.
+        val workerPool = DiskusiWorkerPool(this, hiddenContainer, this)
+        pool = workerPool
+        workerPool.createAll()
+        workerPool.loadAll()
+        workerPool.checkAllLogins {
+            refreshStatusLine()
+            maybeEnsureDistinctConversations()
+        }
     }
 
     override fun onResume() {
         super.onResume()
         if (isFinishing) return
         if (checkLock()) return
-        // Nama panel bisa berubah dari instance lain selagi instance ini
-        // di latar — baca segar setiap kali kembali ke depan.
-        if (::tabButtons.isInitialized) refreshTabs()
+        // Nama worker bisa berubah; status login bisa berubah dari layar
+        // login — baca segar setiap kali kembali ke depan.
+        refreshChips()
+        pool?.checkAllLogins { refreshStatusLine() }
     }
 
     override fun onPause() {
@@ -321,25 +275,36 @@ open class DiskusiActivity : Activity() {
     }
 
     override fun onDestroy() {
-        // Estafet tidak boleh jalan setelah instance pemiliknya mati.
         stopRelayInternal()
-        ipcReceiver?.let {
-            try { unregisterReceiver(it) } catch (e: Exception) { /* sudah dilepas */ }
-            ipcReceiver = null
-        }
-        panelWebView?.let { wv ->
-            try {
-                if (::container.isInitialized) container.removeView(wv)
-                wv.destroy()
-            } catch (e: Exception) {
-                // WebView sudah mati — lanjut.
-            }
-        }
-        panelWebView = null
+        cancelAllAnswerPolls()
+        pool?.destroyAll()
+        pool = null
         super.onDestroy()
     }
 
-    /** Gerbang kunci v2 — sama seperti SpaceActivity. True = instance ini ditutup. */
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_LOGIN_MUSE && requestCode != REQ_LOGIN_CLAUDE) return
+        if (resultCode == RESULT_OK) {
+            Toast.makeText(this, "Login berhasil ✓", Toast.LENGTH_SHORT).show()
+        }
+        // Probe ulang semua worker + coba pastikan percakapan berbeda
+        // (login Muse yang baru bisa berarti worker belum punya URL).
+        // Worker yang masih "belum login" di-reload (selama estafet tidak
+        // jalan) supaya halaman login-nya me-redirect ke chat dengan
+        // cookie yang baru saja didapat.
+        pool?.checkAllLogins { results ->
+            refreshStatusLine()
+            if (relayState == RelayState.IDLE) {
+                results.forEachIndexed { index, loggedIn ->
+                    if (loggedIn == false) pool?.reloadWorker(index)
+                }
+            }
+            maybeEnsureDistinctConversations()
+        }
+    }
+
+    /** Gerbang kunci v2 — sama seperti SpaceActivity. True = ditutup. */
     private fun checkLock(): Boolean {
         if (LockStore.needsLock(this)) {
             startActivity(LockActivity.intentFor(this, LockActivity.TARGET_DISKUSI, 0))
@@ -350,81 +315,117 @@ open class DiskusiActivity : Activity() {
         return false
     }
 
-    // ================= Panel / tab =================
+    // ================= Listener DiskusiWorkerPool =================
 
-    private fun createPanelWebView(panel: DiskusiAdapters.Panel): WebView {
-        val wv = WebView(this)
-        wv.layoutParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT,
+    override fun onLoginProbe(index: Int, loggedIn: Boolean?) {
+        loginKnown[index] = loggedIn
+        // Worker yang sedang ditunggu jawabannya jangan turun statusnya
+        // hanya karena probe — chip tetap ◌ sampai jawaban tiba. Hanya
+        // kabar PASTI "belum login" yang boleh menimpa status menunggu.
+        if (chipStates[index] == ChipState.WAITING && loggedIn != false) return
+        setChipState(
+            index,
+            when (loggedIn) {
+                true -> ChipState.READY
+                false -> ChipState.LOGGED_OUT
+                null -> ChipState.LOADING
+            },
         )
-        wv.settings.javaScriptEnabled = true
-        wv.settings.domStorageEnabled = true
-        wv.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView, url: String) {
-                progressBar.visibility = View.GONE
-            }
-
-            override fun onRenderProcessGone(
-                view: WebView,
-                detail: RenderProcessGoneDetail,
-            ): Boolean {
-                runOnUiThread {
-                    Toast.makeText(
-                        this@DiskusiActivity,
-                        "Panel ${displayName(panelIndex)} crash — tap ⟳ untuk muat ulang. Login aman.",
-                        Toast.LENGTH_LONG,
-                    ).show()
-                }
-                return true
-            }
-        }
-        wv.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView, newProgress: Int) {
-                progressBar.progress = newProgress
-                progressBar.visibility = if (newProgress < 100) View.VISIBLE else View.GONE
-            }
-        }
-        return wv
+        refreshStatusLine()
     }
 
-    /** Sorot tab instance ini + perbarui semua label tab (nama bisa
-     *  berubah dari instance lain). */
-    private fun refreshTabs() {
-        tabButtons.forEachIndexed { i, button ->
-            button.text = displayName(i)
-            val selected = i == panelIndex
-            button.setBackgroundColor(
-                if (selected) 0xFF0E9F8A.toInt() else 0xFFE0E0E0.toInt(),
-            )
-            button.setTextColor(
-                if (selected) 0xFFFFFFFF.toInt() else 0xFF1A1A2E.toInt(),
-            )
+    override fun onWorkerUrlChanged(index: Int, url: String) {
+        // URL percakapan tersimpan otomatis di DiskusiSessionStore oleh
+        // pool — tidak ada aksi UI.
+    }
+
+    override fun onRenderGone(index: Int, didCrash: Boolean) {
+        setChipState(index, ChipState.ERROR)
+        addToThread(
+            DiskusiThreadAdapter.ChatMessage.system(
+                "${displayName(index)}: WebView mati — memuat ulang…",
+            ),
+        )
+    }
+
+    // ================= Chip status + baris status =================
+
+    /** Ketuk chip: kalau worker belum login → buka layar login layanan
+     *  itu (satu login Muse memperbaiki kelima chip Muse sekaligus).
+     *  Kalau sudah login → beri tahu singkat. */
+    private fun onChipClicked(index: Int) {
+        if (chipStates[index] == ChipState.LOGGED_OUT || loginKnown[index] == false) {
+            val service = pool?.serviceFor(index)
+                ?: DiskusiSessionStore.serviceFor(index)
+            val req = if (service == DiskusiSessionStore.SERVICE_CLAUDE) {
+                REQ_LOGIN_CLAUDE
+            } else {
+                REQ_LOGIN_MUSE
+            }
+            startActivityForResult(DiskusiLoginActivity.intentFor(this, service), req)
+        } else {
+            Toast.makeText(
+                this,
+                "${displayName(index)}: ${chipLabel(index)}",
+                Toast.LENGTH_SHORT,
+            ).show()
         }
     }
 
-    /** Pindah ke panel lain: bawa Activity panel itu ke depan (atau
-     *  buat kalau prosesnya sudah dimatikan sistem). REORDER_TO_FRONT
-     *  penting — tanpa flag ini, launchMode akan mematikan instance di
-     *  atas target. JANGAN launch panel tanpa flag ini. */
-    private fun switchToPanel(index: Int) {
-        if (index == panelIndex) return
-        val intent = Intent(this, activityClassFor(index))
-            .addFlags(
-                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                    Intent.FLAG_ACTIVITY_NO_ANIMATION,
-            )
-        startActivity(intent)
+    private fun chipLabel(index: Int): String = when (chipStates[index]) {
+        ChipState.READY -> "login & siap"
+        ChipState.LOGGED_OUT -> "belum login — ketuk untuk login"
+        ChipState.LOADING -> "memuat…"
+        ChipState.WAITING -> "menunggu jawaban…"
+        ChipState.ERROR -> "WebView mati — memuat ulang…"
     }
 
-    private fun reloadOwnPanel() {
-        val wv = panelWebView ?: return
-        wv.loadUrl(panels[panelIndex].url)
-        Toast.makeText(this, "Memuat ulang panel ${displayName(panelIndex)}", Toast.LENGTH_SHORT).show()
+    private fun setChipState(index: Int, state: ChipState) {
+        chipStates[index] = state
+        val chip = chips[index]
+        val mark = when (state) {
+            ChipState.READY -> "● "
+            ChipState.LOGGED_OUT -> "○ "
+            ChipState.LOADING -> "◌ "
+            ChipState.WAITING -> "◌ "
+            ChipState.ERROR -> "✕ "
+        }
+        val color = when (state) {
+            ChipState.READY -> 0xFF0E7A5F.toInt()
+            ChipState.LOGGED_OUT -> 0xFF888888.toInt()
+            ChipState.LOADING -> 0xFFB7791F.toInt()
+            ChipState.WAITING -> 0xFFB7791F.toInt()
+            ChipState.ERROR -> 0xFFB00020.toInt()
+        }
+        chip.text = mark + displayName(index)
+        chip.setTextColor(color)
     }
 
-    /** Tekan lama tab → ganti nama panel (tersimpan, dipakai di semua
-     *  instance). */
+    /** Perbarui semua label chip (nama bisa berubah) tanpa mengubah status. */
+    private fun refreshChips() {
+        if (!::chips.isInitialized) return
+        chips.forEachIndexed { index, _ -> setChipState(index, chipStates[index]) }
+        refreshStatusLine()
+    }
+
+    private fun chipStateFromLogin(index: Int): ChipState = when (loginKnown[index]) {
+        true -> ChipState.READY
+        false -> ChipState.LOGGED_OUT
+        null -> ChipState.LOADING
+    }
+
+    private fun refreshStatusLine() {
+        if (!::statusLine.isInitialized) return
+        val museKnown = (0..4).map { loginKnown[it] }.firstOrNull { it != null }
+            ?: DiskusiSessionStore.isLoggedIn(this, DiskusiSessionStore.SERVICE_MUSE)
+        val claudeKnown = loginKnown[5]
+            ?: DiskusiSessionStore.isLoggedIn(this, DiskusiSessionStore.SERVICE_CLAUDE)
+        val muse = if (museKnown) "Muse: login ✓" else "Muse: belum login"
+        val claude = if (claudeKnown) "Claude: login ✓" else "Claude: belum login"
+        statusLine.text = "$muse · $claude — ketuk chip ○ untuk login"
+    }
+
+    /** Tekan lama chip → ganti nama worker (tersimpan, dipakai di thread). */
     private fun showRenameDialog(index: Int) {
         val current = displayName(index)
         val input = EditText(this).apply {
@@ -443,238 +444,35 @@ open class DiskusiActivity : Activity() {
                     return@setPositiveButton
                 }
                 if (DiskusiPanelNames.setName(this, index, name)) {
-                    refreshTabs()
-                    sendBroadcast(Intent(ACTION_NAMES).apply { setPackage(packageName) })
+                    refreshChips()
                 } else {
-                    Toast.makeText(this, "Nama panel gagal disimpan.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Nama worker gagal disimpan.", Toast.LENGTH_LONG).show()
                 }
             }
             .setNegativeButton("Batal", null)
             .show()
     }
 
-    // ================= IPC antar-proses =================
+    // ================= Thread =================
 
-    private fun registerIpcReceiver() {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                when (intent.action) {
-                    ACTION_CMD -> {
-                        val target = intent.getIntExtra(EXTRA_TARGET, -1)
-                        if (target != panelIndex) return
-                        val seq = intent.getLongExtra(EXTRA_SEQ, -1L)
-                        val from = intent.getIntExtra(EXTRA_FROM, -1)
-                        when (intent.getStringExtra(EXTRA_CMD)) {
-                            CMD_SEND -> {
-                                val text = intent.getStringExtra(EXTRA_TEXT) ?: ""
-                                sendToOwnPanel(text) { result -> sendResult(seq, from, result) }
-                            }
-                            CMD_READ -> {
-                                readLastFromOwnPanel { result -> sendResult(seq, from, result) }
-                            }
-                            CMD_GENERATING -> {
-                                isGeneratingOwnPanel { generating ->
-                                    sendResult(seq, from, if (generating) "1" else "0")
-                                }
-                            }
-                        }
-                    }
-                    ACTION_RES -> {
-                        // Hanya instance yang mengeluarkan perintah ini yang
-                        // memproses balasannya (seq miliknya).
-                        if (intent.getIntExtra(EXTRA_FROM, -1) != panelIndex) return
-                        val seq = intent.getLongExtra(EXTRA_SEQ, -1L)
-                        val pending = pendingCmds.remove(seq) ?: return
-                        ipcHandler.removeCallbacks(pending.timeoutRunnable)
-                        pending.onResult(intent.getStringExtra(EXTRA_RESULT) ?: "")
-                    }
-                    ACTION_NAMES -> refreshTabs()
-                    ACTION_EXIT -> finish()
-                    ACTION_RELAY_STATE -> {
-                        val running = intent.getBooleanExtra(EXTRA_RUNNING, false)
-                        val owner = intent.getIntExtra(EXTRA_FROM, -1)
-                        if (running && owner != panelIndex && relayState == RelayState.IDLE) {
-                            try {
-                                Toast.makeText(
-                                    this@DiskusiActivity,
-                                    "Estafet sedang jalan (dimulai dari panel ${displayName(owner)}). " +
-                                        "Buka tab ${displayName(owner)} untuk menghentikan.",
-                                    Toast.LENGTH_LONG,
-                                ).show()
-                            } catch (e: Exception) {
-                                // Toast best-effort — estafet tetap jalan.
-                            }
-                        }
-                    }
-                }
+    private fun addToThread(message: DiskusiThreadAdapter.ChatMessage) {
+        threadAdapter.add(message)
+        threadRecycler.post {
+            if (threadAdapter.itemCount > 0) {
+                threadRecycler.scrollToPosition(threadAdapter.itemCount - 1)
             }
         }
-        ipcReceiver = receiver
-        val filter = IntentFilter().apply {
-            addAction(ACTION_CMD)
-            addAction(ACTION_RES)
-            addAction(ACTION_NAMES)
-            addAction(ACTION_EXIT)
-            addAction(ACTION_RELAY_STATE)
-        }
-        // Android 13+ (targetSdk 35): registerReceiver 2-argumen tanpa flag
-        // melempar SecurityException untuk broadcast custom — crash instan
-        // saat ruangan dibuka. Broadcast ini antar-proses dalam aplikasi
-        // sendiri (explicit), jadi RECEIVER_NOT_EXPORTED benar + lebih aman.
-        ContextCompat.registerReceiver(
-            this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
     }
 
-    /** Kirim perintah ke panel lain. Timeout → onResult("timeout"). */
-    private fun sendCommand(
-        target: Int,
-        cmd: String,
-        text: String?,
-        timeoutMs: Long,
-        onResult: (String) -> Unit,
-    ) {
-        val seq = cmdSeq++
-        val timeoutRunnable = Runnable {
-            pendingCmds.remove(seq)
-            onResult("timeout")
-        }
-        pendingCmds[seq] = PendingCmd(timeoutRunnable, onResult)
-        ipcHandler.postDelayed(timeoutRunnable, timeoutMs)
-        val intent = Intent(ACTION_CMD).apply {
-            setPackage(packageName)
-            putExtra(EXTRA_TARGET, target)
-            putExtra(EXTRA_FROM, panelIndex)
-            putExtra(EXTRA_SEQ, seq)
-            putExtra(EXTRA_CMD, cmd)
-            if (text != null) putExtra(EXTRA_TEXT, text)
-        }
-        sendBroadcast(intent)
-    }
-
-    private fun sendResult(seq: Long, requester: Int, result: String) {
-        val intent = Intent(ACTION_RES).apply {
-            setPackage(packageName)
-            putExtra(EXTRA_SEQ, seq)
-            putExtra(EXTRA_FROM, requester)
-            putExtra(EXTRA_RESULT, result)
-        }
-        sendBroadcast(intent)
-    }
-
-    private fun broadcastRelayState(running: Boolean) {
-        sendBroadcast(Intent(ACTION_RELAY_STATE).apply {
-            setPackage(packageName)
-            putExtra(EXTRA_RUNNING, running)
-            putExtra(EXTRA_FROM, panelIndex)
-        })
-    }
-
-    // ================= Kirim / baca via WebView SENDIRI =================
-
-    /** Kirim [text] ke WebView panel instance ini. Hasil: "ok" |
-     *  "ok-enter" | "no-input" | "no-send" | "error:<pesan>" |
-     *  "no-webview". */
-    private fun sendToOwnPanel(text: String, onResult: (String) -> Unit) {
-        val wv = panelWebView
-        if (wv == null) {
-            onResult("no-webview")
+    private fun copyTranscript() {
+        val text = threadAdapter.snapshotForTranscript()
+        if (text.isBlank()) {
+            Toast.makeText(this, "Thread masih kosong — belum ada yang bisa disalin.", Toast.LENGTH_SHORT).show()
             return
         }
-        try {
-            val script = panels[panelIndex].adapter.sendScript(JSONObject.quote(text))
-            wv.evaluateJavascript(script) { raw ->
-                onResult(unquoteJs(raw) ?: "error:tanpa jawaban")
-            }
-        } catch (e: Exception) {
-            onResult("error:${e.message}")
-        }
-    }
-
-    /** Baca pesan asisten terakhir dari WebView panel instance ini
-     *  ("") kalau tidak ketemu. */
-    private fun readLastFromOwnPanel(onResult: (String) -> Unit) {
-        val wv = panelWebView
-        if (wv == null) {
-            onResult("")
-            return
-        }
-        try {
-            wv.evaluateJavascript(panels[panelIndex].adapter.readLastScript()) { raw ->
-                onResult(unquoteJs(raw) ?: "")
-            }
-        } catch (e: Exception) {
-            onResult("")
-        }
-    }
-
-    /** "1" kalau panel instance ini sedang menjawab, "0" kalau tidak. */
-    private fun isGeneratingOwnPanel(onResult: (Boolean) -> Unit) {
-        val wv = panelWebView
-        if (wv == null) {
-            onResult(false)
-            return
-        }
-        try {
-            wv.evaluateJavascript(panels[panelIndex].adapter.isGeneratingScript()) { raw ->
-                onResult(unquoteJs(raw) == "1")
-            }
-        } catch (e: Exception) {
-            onResult(false)
-        }
-    }
-
-    // ================= Kirim / baca ke panel MANA PUN =================
-    //
-    // Panel sendiri = langsung ke WebView. Panel lain = perintah broadcast
-    // ke proses panel itu + tunggu balasan (timeout jujur). Pemanggil tidak
-    // perlu tahu bedanya — kecuali baca: null = panel tidak merespons
-    // (timeout), "" = panel merespons tapi tidak ada jawaban terbaca.
-
-    /** Kirim [text] ke panel [index]. Hasil: "ok" | "ok-enter" |
-     *  "no-input" | "no-send" | "error:<pesan>" | "no-webview" |
-     *  "timeout". */
-    private fun sendToPanel(index: Int, text: String, onResult: (String) -> Unit) {
-        if (index == panelIndex) {
-            sendToOwnPanel(text, onResult)
-            return
-        }
-        sendCommand(index, CMD_SEND, text, CMD_TIMEOUT_SEND_MS, onResult)
-    }
-
-    /** Baca pesan asisten terakhir dari panel [index]. null = panel
-     *  tidak merespons (timeout). */
-    private fun readLastFromPanel(index: Int, onResult: (String?) -> Unit) {
-        if (index == panelIndex) {
-            readLastFromOwnPanel { onResult(it) }
-            return
-        }
-        sendCommand(index, CMD_READ, null, CMD_TIMEOUT_READ_MS) { result ->
-            onResult(result)
-        }
-    }
-
-    /** True kalau panel [index] sedang menjawab. Timeout = false. */
-    private fun isGeneratingPanel(index: Int, onResult: (Boolean) -> Unit) {
-        if (index == panelIndex) {
-            isGeneratingOwnPanel(onResult)
-            return
-        }
-        sendCommand(index, CMD_GENERATING, null, CMD_TIMEOUT_READ_MS) { result ->
-            onResult(result == "1")
-        }
-    }
-
-    /** Pesan toast yang jujur per hasil kirim — jangan diam kalau gagal. */
-    private fun describeSendResult(panelName: String, result: String): String {
-        return when {
-            result == "ok" || result == "ok-enter" -> "$panelName: terkirim."
-            result == "no-input" -> "$panelName: kotak chat tidak ketemu — mungkin belum login. Buka tab $panelName dan login dulu."
-            result == "no-send" -> "$panelName: teks terisi tapi tombol kirim tidak ketemu — tekan Enter / tombol kirim manual di tab $panelName."
-            result == "timeout" -> "$panelName: tidak merespons — mungkin proses panel dimatikan sistem. Buka tab $panelName dulu, lalu coba lagi."
-            result.startsWith("error:") -> "$panelName: gagal (${result.removePrefix("error:")})."
-            else -> "$panelName: hasil tidak dikenal ($result)."
-        }
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("Transkrip Ruangan Diskusi", text))
+        Toast.makeText(this, "Transkrip disalin.", Toast.LENGTH_SHORT).show()
     }
 
     // ================= Kirim ke semua =================
@@ -689,17 +487,161 @@ open class DiskusiActivity : Activity() {
             Toast.makeText(this, "Tulis dulu pesannya di bawah.", Toast.LENGTH_SHORT).show()
             return
         }
-        val results = mutableListOf<String>()
-        var done = 0
-        panels.forEachIndexed { index, _ ->
-            sendToPanel(index, text) { result ->
-                results.add(describeSendResult(displayName(index), result))
-                done++
-                if (done == panels.size) {
-                    Toast.makeText(this, results.joinToString("\n"), Toast.LENGTH_LONG).show()
+        addToThread(DiskusiThreadAdapter.ChatMessage.seed(text))
+        inputText.setText("")
+        // Kirim BERURUTAN dengan jeda ±800 ms antar worker — jangan 6x
+        // ke 1 akun dalam 1 detik (risiko rate-limit / CAPTCHA situs).
+        for (index in 0 until (pool?.size ?: 0)) {
+            uiHandler.postDelayed(
+                { sendToWorker(index, text) { startAnswerPoll(index) } },
+                index * SEND_STAGGER_MS,
+            )
+        }
+    }
+
+    /**
+     * Kirim [text] ke worker [index] lewat pool (terverifikasi).
+     * Sukses → [onVerified] (biasanya mulai tunggu jawaban).
+     * Gagal → BARIS SISTEM di thread, bukan cuma toast.
+     */
+    private fun sendToWorker(index: Int, text: String, onVerified: (() -> Unit)? = null) {
+        val p = pool ?: return
+        p.send(index, text) { result ->
+            when (result) {
+                is DiskusiWorkerPool.SendResult.Verified -> {
+                    setChipState(index, ChipState.WAITING)
+                    onVerified?.invoke()
+                }
+                is DiskusiWorkerPool.SendResult.Failed -> {
+                    addToThread(
+                        DiskusiThreadAdapter.ChatMessage.system(
+                            "${displayName(index)}: tidak terkirim — ${reasonIndo(result.reason)}",
+                        ),
+                    )
+                    setChipState(index, chipStateFromLogin(index))
                 }
             }
         }
+    }
+
+    /** Alasan gagal kirim dalam bahasa Indonesia (untuk baris sistem). */
+    private fun reasonIndo(reason: String): String = when {
+        reason == "not-logged-in" -> "belum login — ketuk chip untuk login"
+        reason == "no-webview" -> "WebView belum siap"
+        reason == "no-input" -> "kotak chat tidak ketemu — mungkin belum login atau DOM situs berubah"
+        reason == "no-send" -> "teks terisi tapi tombol kirim tidak ketemu — DOM situs mungkin berubah"
+        reason == "unverified" -> "tombol kirim terklik tapi pesan tidak muncul di chat — kemungkinan DOM berubah / situs belum merespons. Coba kirim ulang."
+        reason == "timeout" -> "tidak merespons dalam 10 detik"
+        reason.startsWith("error:") -> "gagal (${reason.removePrefix("error:")})"
+        else -> "gagal ($reason)"
+    }
+
+    // ================= Tunggu jawaban =================
+    //
+    // "Selesai menjawab" = HEURISTIK: teks jawaban terakhir tidak berubah
+    // selama STABLE_POLLS_TO_DONE pengecekan berturut-turut (4 detik
+    // sekali) DAN tidak ada tombol Stop yang terlihat. Bukan sinyal resmi
+    // dari situs — kalau situsnya tidak menampilkan tombol Stop, yang
+    // menentukan hanya kestabilan teks. Timeout 150 detik per jawaban.
+
+    /** Mulai tunggu jawaban worker [index]: baca baseline dulu, lalu
+     *  polling. [onDone] dipanggil dengan jawaban final; [onTimeout]
+     *  kalau 150 detik tidak ada jawaban stabil. */
+    private fun startAnswerPoll(
+        index: Int,
+        onDone: (String) -> Unit = { text ->
+            addToThread(
+                DiskusiThreadAdapter.ChatMessage.ai(index, displayName(index), text),
+            )
+        },
+        onTimeout: (() -> Unit)? = {
+            addToThread(
+                DiskusiThreadAdapter.ChatMessage.system(
+                    "${displayName(index)}: jawaban tidak terbaca setelah " +
+                        "${ANSWER_TIMEOUT_MS / 1000} detik.",
+                ),
+            )
+        },
+    ) {
+        val p = pool ?: return
+        cancelAnswerPoll(index)
+        p.readLast(index) { baseline ->
+            if (pool == null) return@readLast
+            val poll = AnswerPoll(
+                baseline = baseline,
+                baselineSet = true,
+                lastSnapshot = baseline,
+                stableCount = 0,
+                pollCount = 0,
+                startMs = System.currentTimeMillis(),
+                runnable = null,
+                onDone = onDone,
+                onTimeout = onTimeout,
+            )
+            answerPolls[index] = poll
+            scheduleAnswerPoll(index, poll)
+        }
+    }
+
+    private fun scheduleAnswerPoll(index: Int, poll: AnswerPoll) {
+        val runnable = object : Runnable {
+            override fun run() {
+                pollAnswerOnce(index, poll, this)
+            }
+        }
+        poll.runnable = runnable
+        relayHandler.postDelayed(runnable, POLL_MS)
+    }
+
+    /** Satu pengecekan: apakah jawaban worker ini sudah selesai? */
+    private fun pollAnswerOnce(index: Int, poll: AnswerPoll, self: Runnable) {
+        val p = pool ?: return
+        if (answerPolls[index] !== poll) return // sudah dibatalkan / diganti
+        if (System.currentTimeMillis() - poll.startMs > ANSWER_TIMEOUT_MS) {
+            answerPolls.remove(index)
+            setChipState(index, chipStateFromLogin(index))
+            poll.onTimeout?.invoke()
+            return
+        }
+        p.readLast(index) { text ->
+            if (answerPolls[index] !== poll) return@readLast
+            p.isGenerating(index) { generating ->
+                if (answerPolls[index] !== poll) return@isGenerating
+                poll.pollCount++
+                val isNew = text.isNotBlank() &&
+                    (!poll.baselineSet || text != poll.baseline)
+                if (!isNew) {
+                    // Belum ada jawaban baru — tunggu lagi (bukan gagal).
+                    poll.stableCount = 0
+                } else if (generating) {
+                    // Masih mengetik — catat, tapi jangan hitung stabil.
+                    poll.lastSnapshot = text
+                    poll.stableCount = 0
+                } else if (text == poll.lastSnapshot) {
+                    poll.stableCount++
+                } else {
+                    poll.lastSnapshot = text
+                    poll.stableCount = 0
+                }
+                // Minimal 2 pengecekan sebelum boleh selesai — supaya teks
+                // lama yang kebetulan stabil tidak langsung dikira jawaban.
+                if (poll.pollCount >= 2 && isNew && poll.stableCount >= STABLE_POLLS_TO_DONE) {
+                    answerPolls.remove(index)
+                    setChipState(index, chipStateFromLogin(index))
+                    poll.onDone?.invoke(text)
+                } else {
+                    relayHandler.postDelayed(self, POLL_MS)
+                }
+            }
+        }
+    }
+
+    private fun cancelAnswerPoll(index: Int) {
+        answerPolls.remove(index)?.runnable?.let { relayHandler.removeCallbacks(it) }
+    }
+
+    private fun cancelAllAnswerPolls() {
+        answerPolls.keys.toList().forEach { cancelAnswerPoll(it) }
     }
 
     // ================= Minta dikoreksi =================
@@ -709,14 +651,14 @@ open class DiskusiActivity : Activity() {
             Toast.makeText(this, "Estafet sedang jalan — hentikan dulu.", Toast.LENGTH_SHORT).show()
             return
         }
-        val names = panels.indices.map { displayName(it) }.toTypedArray()
+        val names = (0 until (pool?.size ?: 0)).map { displayName(it) }.toTypedArray()
         var source = 0
-        var target = 1
         AlertDialog.Builder(this)
             .setTitle("Minta dikoreksi")
             .setSingleChoiceItems(names, source) { _, which -> source = which }
             .setPositiveButton("Pilih yang mengoreksi") { _, _ ->
-                val others = panels.indices.filter { it != source }
+                val size = pool?.size ?: 0
+                val others = (0 until size).filter { it != source }
                 AlertDialog.Builder(this)
                     .setTitle("Dikoreksi oleh siapa?")
                     .setSingleChoiceItems(
@@ -725,7 +667,7 @@ open class DiskusiActivity : Activity() {
                     .setPositiveButton("Minta dikoreksi") { dialog2, _ ->
                         val listView = (dialog2 as AlertDialog).listView
                         val picked = listView?.checkedItemPosition ?: 0
-                        target = others.getOrElse(picked) { others.first() }
+                        val target = others.getOrElse(picked) { others.first() }
                         runCorrection(source, target)
                     }
                     .setNegativeButton("Batal", null)
@@ -736,28 +678,35 @@ open class DiskusiActivity : Activity() {
     }
 
     private fun runCorrection(source: Int, target: Int) {
-        readLastFromPanel(source) { answer ->
+        // Sumber jawaban dari MEMORI THREAD (pesan AI terakhir worker
+        // sumber — sudah ada di layar); fallback baca DOM bila thread kosong.
+        val fromThread = threadAdapter.lastAiMessage(source)
+        if (!fromThread.isNullOrBlank()) {
+            sendCorrection(source, target, fromThread)
+            return
+        }
+        pool?.readLast(source) { answer ->
             if (answer.isNullOrBlank()) {
                 Toast.makeText(
                     this,
-                    "Tidak bisa membaca jawaban ${displayName(source)} — mungkin belum ada jawaban, atau panel belum login. Coba lagi setelah AI selesai menjawab.",
+                    "Tidak bisa membaca jawaban ${displayName(source)} — mungkin belum ada jawaban, atau worker belum login. Coba lagi setelah AI selesai menjawab.",
                     Toast.LENGTH_LONG,
                 ).show()
-                return@readLastFromPanel
+                return@readLast
             }
-            val forward = truncateForForward(answer)
-            val message = "$CORRECTION_PREFIX\n\n$forward"
-            sendToPanel(target, message) { result ->
-                Toast.makeText(
-                    this,
-                    describeSendResult(displayName(target), result),
-                    Toast.LENGTH_LONG,
-                ).show()
-                if (result == "ok" || result == "ok-enter") {
-                    switchToPanel(target)
-                }
-            }
+            sendCorrection(source, target, answer)
         }
+    }
+
+    private fun sendCorrection(source: Int, target: Int, answer: String) {
+        val forward = truncateForForward(answer)
+        val message = "$CORRECTION_PREFIX\n\n$forward"
+        addToThread(
+            DiskusiThreadAdapter.ChatMessage.system(
+                "Meminta ${displayName(target)} mengoreksi jawaban ${displayName(source)}…",
+            ),
+        )
+        sendToWorker(target, message) { startAnswerPoll(target) }
     }
 
     private fun truncateForForward(text: String): String {
@@ -770,25 +719,13 @@ open class DiskusiActivity : Activity() {
 
     // ================= Mode estafet =================
     //
-    // Alur: pesan pembuka (dari bar input) → panel pertama di urutan →
-    // tunggu jawabannya selesai → teruskan ke panel berikut dengan
+    // Alur: pesan pembuka (dari bar input) → worker pertama di urutan →
+    // tunggu jawabannya selesai → teruskan ke worker berikut dengan
     // awalan RELAY_PREFIX → begitu sampai giliran habis (urutan × ronde).
     // Berhenti sendiri + tampilkan transkrip. STOP darurat kapan saja.
     //
-    // PERUBAHAN v0.11.0: estafet TIDAK LAGI memindah tab tiap giliran.
-    // Pemilik estafet = instance tempat estafet dimulai; pindah tab di
-    // tengah estafet berarti instance pemilik jalan di latar (tetap
-    // bekerja) dan tombol STOP hanya ada di instance itu — instance lain
-    // diberi tahu lewat broadcast DISKUSI_RELAY_STATE + toast.
-    //
-    // "Selesai menjawab" = HEURISTIK (lihat waitForAnswer): teks jawaban
-    // terakhir tidak berubah selama 3 pengecekan berturut-turut (4 detik
-    // sekali) DAN tidak ada tombol Stop yang terlihat. Bukan sinyal resmi
-    // dari situs — kalau situsnya tidak menampilkan tombol Stop, yang
-    // menentukan hanya kestabilan teks. Timeout 150 detik per giliran.
-    //
     // BIAYA KUOTA: tiap giliran = 1x kirim + 1x jawaban penuh di AI yang
-    // bersangkutan. Estafet 2 ronde × urutan 3 panel = 6 jawaban penuh.
+    // bersangkutan. Estafet 2 ronde × urutan 3 worker = 6 jawaban penuh.
     // Ini fitur BOROS KUOTA — dipakai seperlunya saja. Peringatan yang
     // sama tampil di dialog sebelum mulai.
 
@@ -825,7 +762,8 @@ open class DiskusiActivity : Activity() {
         val chipRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
-        panels.forEachIndexed { index, _ ->
+        val size = pool?.size ?: 0
+        for (index in 0 until size) {
             val chip = Button(this).apply {
                 text = displayName(index)
                 textSize = 12f
@@ -838,7 +776,7 @@ open class DiskusiActivity : Activity() {
                     if (order.size >= MAX_ORDER_SIZE) {
                         Toast.makeText(
                             this@DiskusiActivity,
-                            "Urutan maksimal $MAX_ORDER_SIZE panel.",
+                            "Urutan maksimal $MAX_ORDER_SIZE worker.",
                             Toast.LENGTH_SHORT,
                         ).show()
                         return@setOnClickListener
@@ -904,7 +842,7 @@ open class DiskusiActivity : Activity() {
                     order.size < MIN_ORDER_SIZE ->
                         Toast.makeText(
                             this,
-                            "Pilih minimal $MIN_ORDER_SIZE panel untuk urutan.",
+                            "Pilih minimal $MIN_ORDER_SIZE worker untuk urutan.",
                             Toast.LENGTH_SHORT,
                         ).show()
                     else -> startRelay(order.toList(), rounds, opening)
@@ -919,21 +857,29 @@ open class DiskusiActivity : Activity() {
         relayRounds = rounds
         relayTurnIndex = 0
         relayTotalTurns = order.size * rounds
-        relayPrevAnswer = ""
+        relayCurrentTarget = -1
         transcript.clear()
         relayState = RelayState.RUNNING
         setRelayUiRunning(true)
-        broadcastRelayState(true)
-        Toast.makeText(
-            this,
-            "Estafet mulai: ${order.joinToString(" → ") { displayName(it) }}, $rounds ronde " +
-                "($relayTotalTurns giliran).",
-            Toast.LENGTH_LONG,
-        ).show()
+        addToThread(
+            DiskusiThreadAdapter.ChatMessage.seed(opening),
+        )
+        inputText.setText("")
+        Log.d(
+            TAG_RELAY,
+            "relay start order=${order.joinToString("→") { displayName(it) }} " +
+                "rounds=$rounds totalTurns=$relayTotalTurns",
+        )
+        addToThread(
+            DiskusiThreadAdapter.ChatMessage.system(
+                "Estafet mulai: ${order.joinToString(" → ") { displayName(it) }}, " +
+                    "$rounds ronde ($relayTotalTurns giliran).",
+            ),
+        )
         runTurn(opening)
     }
 
-    /** Satu giliran: kirim pesan ke panel urutan sekarang, lalu tunggu jawabannya. */
+    /** Satu giliran: kirim pesan ke worker urutan sekarang, lalu tunggu jawabannya. */
     private fun runTurn(text: String) {
         if (relayState != RelayState.RUNNING) return
         if (relayTurnIndex >= relayTotalTurns) {
@@ -941,109 +887,50 @@ open class DiskusiActivity : Activity() {
             return
         }
         val targetIndex = relayOrder[relayTurnIndex % relayOrder.size]
+        relayCurrentTarget = targetIndex
         val targetName = displayName(targetIndex)
-        // v0.11.0: TIDAK pindah tab — estafet jalan di latar dari instance
-        // ini; pengguna tetap di tab tempat estafet dimulai.
-        sendToPanel(targetIndex, text) { result ->
-            if (relayState != RelayState.RUNNING) return@sendToPanel
-            if (result != "ok" && result != "ok-enter") {
-                finishRelay(
-                    "Estafet BERHENTI di giliran ${relayTurnIndex + 1} " +
-                        "($targetName): ${describeSendResult(targetName, result)}",
-                )
-                return@sendToPanel
-            }
-            // Catat jawaban terakhir SEBELUM giliran ini sebagai baseline —
-            // supaya jawaban lama tidak dikira jawaban baru.
-            readLastFromPanel(targetIndex) { baseline ->
-                if (relayState != RelayState.RUNNING) return@readLastFromPanel
-                if (baseline == null) {
+        Log.d(TAG_RELAY, "turn=${relayTurnIndex + 1}/$relayTotalTurns target=$targetName state=send")
+        pool?.send(targetIndex, text) { result ->
+            if (relayState != RelayState.RUNNING) return@send
+            when (result) {
+                is DiskusiWorkerPool.SendResult.Verified -> {
+                    setChipState(targetIndex, ChipState.WAITING)
+                    startAnswerPoll(
+                        targetIndex,
+                        onDone = { answer -> onTurnAnswered(targetIndex, answer) },
+                        onTimeout = {
+                            finishRelay(
+                                "Estafet BERHENTI di giliran ${relayTurnIndex + 1} " +
+                                    "($targetName): menunggu jawaban lebih dari " +
+                                    "${ANSWER_TIMEOUT_MS / 1000} detik. Worker mungkin masih " +
+                                    "menjawab atau jawabannya tidak terbaca.",
+                            )
+                        },
+                    )
+                }
+                is DiskusiWorkerPool.SendResult.Failed -> {
                     finishRelay(
                         "Estafet BERHENTI di giliran ${relayTurnIndex + 1} " +
-                            "($targetName): panel tidak merespons — mungkin prosesnya " +
-                            "dimatikan sistem. Buka tab $targetName lalu ulangi estafet.",
+                            "($targetName): ${displayName(targetIndex)}: tidak terkirim — " +
+                            reasonIndo(result.reason),
                     )
-                    return@readLastFromPanel
-                }
-                relayBaseline = baseline
-                relayBaselineSet = true
-                relayLastSnapshot = baseline
-                relayStableCount = 0
-                relayPollCount = 0
-                relayTurnStartMs = System.currentTimeMillis()
-                scheduleAnswerPoll(targetIndex)
-            }
-        }
-    }
-
-    private fun scheduleAnswerPoll(targetIndex: Int) {
-        val runnable = object : Runnable {
-            override fun run() {
-                pollAnswer(targetIndex, this)
-            }
-        }
-        relayPollRunnable = runnable
-        relayHandler.postDelayed(runnable, POLL_MS)
-    }
-
-    /** Satu pengecekan: apakah jawaban panel ini sudah selesai? */
-    private fun pollAnswer(targetIndex: Int, self: Runnable) {
-        if (relayState != RelayState.RUNNING) return
-        val targetName = displayName(targetIndex)
-        if (System.currentTimeMillis() - relayTurnStartMs > ANSWER_TIMEOUT_MS) {
-            finishRelay(
-                "Estafet BERHENTI di giliran ${relayTurnIndex + 1} ($targetName): " +
-                    "menunggu jawaban lebih dari ${ANSWER_TIMEOUT_MS / 1000} detik. " +
-                    "Panel mungkin masih menjawab atau jawabannya tidak terbaca.",
-            )
-            return
-        }
-        readLastFromPanel(targetIndex) { text ->
-            if (relayState != RelayState.RUNNING) return@readLastFromPanel
-            if (text == null) {
-                finishRelay(
-                    "Estafet BERHENTI di giliran ${relayTurnIndex + 1} ($targetName): " +
-                        "panel tidak merespons — mungkin prosesnya dimatikan sistem. " +
-                        "Buka tab $targetName lalu ulangi estafet.",
-                )
-                return@readLastFromPanel
-            }
-            isGeneratingPanel(targetIndex) { generating ->
-                if (relayState != RelayState.RUNNING) return@isGeneratingPanel
-                relayPollCount++
-                val isNew = text.isNotBlank() &&
-                    (!relayBaselineSet || text != relayBaseline)
-                if (!isNew) {
-                    // Belum ada jawaban baru — tunggu lagi (bukan gagal).
-                    relayStableCount = 0
-                } else if (generating) {
-                    // Masih mengetik — catat, tapi jangan hitung stabil.
-                    relayLastSnapshot = text
-                    relayStableCount = 0
-                } else if (text == relayLastSnapshot) {
-                    relayStableCount++
-                } else {
-                    relayLastSnapshot = text
-                    relayStableCount = 0
-                }
-                // Minimal 2 pengecekan sebelum boleh selesai — supaya teks
-                // lama yang kebetulan stabil tidak langsung dikira jawaban.
-                if (relayPollCount >= 2 && isNew && relayStableCount >= STABLE_POLLS_TO_DONE) {
-                    onTurnAnswered(targetIndex, text)
-                } else {
-                    relayHandler.postDelayed(self, POLL_MS)
                 }
             }
         }
     }
 
-    /** Jawaban giliran ini selesai — catat, teruskan ke giliran berikut. */
+    /** Jawaban giliran ini selesai — catat di thread + transkrip,
+     *  teruskan ke giliran berikut. */
     private fun onTurnAnswered(targetIndex: Int, answer: String) {
         if (relayState != RelayState.RUNNING) return
         val targetName = displayName(targetIndex)
+        Log.d(TAG_RELAY, "turn=${relayTurnIndex + 1}/$relayTotalTurns target=$targetName state=done len=${answer.length}")
+        addToThread(
+            DiskusiThreadAdapter.ChatMessage.ai(targetIndex, targetName, answer),
+        )
         transcript.add(targetName to answer)
-        relayPrevAnswer = answer
         relayTurnIndex++
+        relayCurrentTarget = -1
         if (relayTurnIndex >= relayTotalTurns) {
             finishRelay("Estafet selesai — $relayTotalTurns giliran.")
             return
@@ -1058,22 +945,33 @@ open class DiskusiActivity : Activity() {
         stopRelayInternal()
         relayState = RelayState.IDLE
         setRelayUiRunning(false)
-        broadcastRelayState(false)
+        Log.d(TAG_RELAY, "relay stopped reason=$reason turn=${relayTurnIndex + 1}/$relayTotalTurns")
+        addToThread(
+            DiskusiThreadAdapter.ChatMessage.system("Estafet dihentikan. $reason"),
+        )
         Toast.makeText(this, "Estafet dihentikan. $reason", Toast.LENGTH_LONG).show()
         showTranscriptDialog("Estafet dihentikan di giliran ${relayTurnIndex + 1} dari $relayTotalTurns.")
     }
 
     /** Berhenti tanpa transkrip (dipakai finishRelay + onDestroy). */
     private fun stopRelayInternal() {
-        relayPollRunnable?.let { relayHandler.removeCallbacks(it) }
-        relayPollRunnable = null
+        cancelAllAnswerPolls()
+        // Hentikan AI yang sedang menjawab (tombol Stop di situsnya).
+        val p = pool
+        if (p != null) {
+            for (i in 0 until p.size) {
+                if (chipStates[i] == ChipState.WAITING) p.stopGenerating(i)
+            }
+        }
+        relayCurrentTarget = -1
     }
 
     private fun finishRelay(status: String) {
         stopRelayInternal()
         relayState = RelayState.IDLE
         setRelayUiRunning(false)
-        broadcastRelayState(false)
+        Log.d(TAG_RELAY, "relay finished status=$status")
+        addToThread(DiskusiThreadAdapter.ChatMessage.system(status))
         Toast.makeText(this, status, Toast.LENGTH_LONG).show()
         showTranscriptDialog(status)
     }
@@ -1123,6 +1021,34 @@ open class DiskusiActivity : Activity() {
             .show()
     }
 
+    // ================= Percakapan berbeda =================
+
+    /**
+     * Sekali setelah login Muse terdeteksi: minta pool membuka percakapan
+     * baru untuk worker Muse yang belum punya URL tersimpan, supaya
+     * kelima worker tidak mendarat di satu thread yang sama.
+     * Ini HANYA upaya terbaik — gate W1-W5 live di HP Seed yang
+     * memutuskan; kalau ada worker yang gagal, beri tahu di thread.
+     */
+    private fun maybeEnsureDistinctConversations() {
+        val p = pool ?: return
+        val museLoggedIn = (0..4).any { loginKnown[it] == true }
+        if (!museLoggedIn) return
+        p.ensureDistinctConversations { results ->
+            val failed = results.filter { it.second == "not-found" || it.second == "timeout" }
+            if (failed.isNotEmpty()) {
+                addToThread(
+                    DiskusiThreadAdapter.ChatMessage.system(
+                        "Perhatian: ${failed.joinToString(", ") { displayName(it.first) }} " +
+                            "belum dapat percakapan baru sendiri — jawaban bisa tercampur " +
+                            "di satu thread yang sama. (Gate W1–W5 akan memastikan.)",
+                    ),
+                )
+            }
+            Log.d(TAG_RELAY, "ensureDistinct results=$results")
+        }
+    }
+
     // ================= Back =================
 
     @Suppress("DEPRECATION")
@@ -1132,41 +1058,8 @@ open class DiskusiActivity : Activity() {
             stopRelay("Dihentikan dengan tombol Back.")
             return
         }
-        val wv = panelWebView
-        if (wv != null && wv.canGoBack()) {
-            wv.goBack()
-        } else {
-            // Keluar ruangan: tutup SEMUA instance panel (broadcast),
-            // bukan cuma yang ini — kalau tidak, Back hanya membuka panel
-            // di bawahnya di tumpukan.
-            sendBroadcast(Intent(ACTION_EXIT).apply { setPackage(packageName) })
-            finish()
-        }
+        // Keluar ruangan: cukup finish() — satu activity, satu proses,
+        // tidak ada lagi broadcast EXIT ke panel lain.
+        finish()
     }
-}
-
-/** Satu Activity per panel — tiap subclass jalan di prosesnya sendiri
- *  (lihat manifest). panelIndex = urutan di DiskusiAdapters.PANELS. */
-class DiskusiMuse1Activity : DiskusiActivity() {
-    override val panelIndex = 0
-}
-
-class DiskusiMuse2Activity : DiskusiActivity() {
-    override val panelIndex = 1
-}
-
-class DiskusiMuse3Activity : DiskusiActivity() {
-    override val panelIndex = 2
-}
-
-class DiskusiMuse4Activity : DiskusiActivity() {
-    override val panelIndex = 3
-}
-
-class DiskusiMuse5Activity : DiskusiActivity() {
-    override val panelIndex = 4
-}
-
-class DiskusiClaudeActivity : DiskusiActivity() {
-    override val panelIndex = 5
 }

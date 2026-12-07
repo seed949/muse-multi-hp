@@ -5,17 +5,14 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Nama tampilan panel Ruangan Diskusi — ganti nama lewat tekan lama pada
- * tab panel (lihat DiskusiActivity.showRenameDialog).
+ * Nama tampilan worker Ruangan Diskusi — ganti nama lewat tekan lama
+ * pada chip status AI di layar diskusi (lihat DiskusiActivity.showRenameDialog).
  *
  * Nama disimpan di SATU file JSON (diskusi_panel_names.json di filesDir)
- * dan dibaca segar setiap kali dipakai — filesDir sama untuk semua proses
- * aplikasi (satu UID), jadi nama baru langsung terlihat dari keenam proses
- * panel, tanpa SharedPreferences yang bisa basi antar-proses (pola yang
- * sama seperti LockStore.lock.json). Hanya panel yang NAMANYA DIUBAH yang
- * disimpan; sisanya memakai nama default dari DiskusiAdapters.PANELS.
- * Tulis atomik (file .tmp lalu rename) supaya tidak ada proses yang
- * membaca file setengah tertulis.
+ * dan dibaca segar setiap kali dipakai. Hanya worker yang NAMANYA DIUBAH
+ * yang disimpan; sisanya memakai nama default dari DiskusiAdapters.PANELS.
+ * Tulis atomik (file .tmp lalu rename) supaya tidak ada yang membaca
+ * file setengah tertulis.
  */
 object DiskusiPanelNames {
 

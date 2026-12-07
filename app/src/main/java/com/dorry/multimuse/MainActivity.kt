@@ -52,6 +52,8 @@ class MainActivity : Activity() {
         private const val REQ_CREATE_BACKUP = 2001
         private const val REQ_OPEN_BACKUP = 2002
         private const val REQ_NOTIFICATIONS = 2003
+        private const val REQ_LOGIN_MUSE = 3001
+        private const val REQ_LOGIN_CLAUDE = 3002
     }
 
     private lateinit var adapter: SpaceAdapter
@@ -63,6 +65,11 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+
+        // Migrasi sekali saja dari v0.11.1: hapus folder data WebView
+        // panel Diskusi lama (login Diskusi lama ikut terhapus — Seed
+        // login ulang 1x Muse + 1x Claude; login Space 1–7 TIDAK tersentuh).
+        DiskusiSessionStore.migrateFromV011(this)
 
         // Pemakaian pertama: buatkan Space 1 default supaya Seed langsung
         // bisa login tanpa tambah manual dulu.
@@ -86,9 +93,25 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btn_backup).setOnClickListener { showBackupInfo() }
         findViewById<Button>(R.id.btn_restore).setOnClickListener { launchRestorePicker() }
         findViewById<Button>(R.id.btn_diskusi).setOnClickListener {
-            DiskusiActivity.launchRoom(this)
+            startActivity(Intent(this, DiskusiActivity::class.java))
+        }
+        // Ruangan Diskusi v0.12.0 — login SEKALI per layanan di sini
+        // (berlaku untuk semua worker layanan itu). Status dibaca dari
+        // DiskusiSessionStore — dashboard TIDAK PERNAH membuat WebView.
+        findViewById<Button>(R.id.btn_login_muse).setOnClickListener {
+            startActivityForResult(
+                DiskusiLoginActivity.intentFor(this, DiskusiSessionStore.SERVICE_MUSE),
+                REQ_LOGIN_MUSE,
+            )
+        }
+        findViewById<Button>(R.id.btn_login_claude).setOnClickListener {
+            startActivityForResult(
+                DiskusiLoginActivity.intentFor(this, DiskusiSessionStore.SERVICE_CLAUDE),
+                REQ_LOGIN_CLAUDE,
+            )
         }
         refreshEmptyState()
+        refreshDiskusiLoginStatus()
         Shortcuts.refresh(this)
         maybeAskNotificationPermission()
     }
@@ -109,6 +132,13 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_LOGIN_MUSE || requestCode == REQ_LOGIN_CLAUDE) {
+            if (resultCode == RESULT_OK) {
+                Toast.makeText(this, "Login berhasil ✓", Toast.LENGTH_SHORT).show()
+            }
+            refreshDiskusiLoginStatus()
+            return
+        }
         if (resultCode != RESULT_OK) return
         val uri: Uri = data?.data ?: return
         when (requestCode) {
@@ -136,9 +166,21 @@ class MainActivity : Activity() {
         spaces = SpaceStore.load(this)
         adapter.update(spaces)
         refreshEmptyState()
+        refreshDiskusiLoginStatus()
         findViewById<Button>(R.id.btn_lock_settings).text =
             if (LockStore.isEnabled(this)) "Kunci aplikasi: Aktif" else "Kunci aplikasi: Nonaktif"
         Shortcuts.refresh(this)
+    }
+
+    /** Status login Ruangan Diskusi di dashboard (tanpa WebView) —
+     *  dibaca dari DiskusiSessionStore (flag probe terakhir). */
+    private fun refreshDiskusiLoginStatus() {
+        val museIn = DiskusiSessionStore.isLoggedIn(this, DiskusiSessionStore.SERVICE_MUSE)
+        val claudeIn = DiskusiSessionStore.isLoggedIn(this, DiskusiSessionStore.SERVICE_CLAUDE)
+        findViewById<TextView>(R.id.diskusi_login_status_muse).text =
+            if (museIn) "Muse: login ✓" else "Muse: belum login"
+        findViewById<TextView>(R.id.diskusi_login_status_claude).text =
+            if (claudeIn) "Claude: login ✓" else "Claude: belum login"
     }
 
     private fun refreshEmptyState() {

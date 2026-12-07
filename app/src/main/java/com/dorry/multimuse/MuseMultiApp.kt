@@ -15,6 +15,14 @@ import androidx.webkit.ProcessGlobalConfig
  * data WebView sendiri (app_webview_spaceN): cookie, localStorage,
  * IndexedDB, cache terpisah total.
  *
+ * v0.12.0 — Ruangan Diskusi memakai folder default app_webview (proses
+ * utama, tanpa suffix) sebagai folder BERSAMA: 6 WebView tersembunyi
+ * dalam satu proses berbagi satu CookieManager, jadi kelima worker Muse
+ * berbagi satu login. Suffix spaceDiskusi* (v0.11.1) SUDAH TIDAK dipakai
+ * lagi — JANGAN menambah suffix untuk Diskusi (akan memecah sesi
+ * bersama). Login Diskusi ≠ login Space: Space 1–7 tetap di foldernya
+ * masing-masing dan tidak tersentuh apa pun yang terjadi di folder default.
+ *
  * PENTING (pelajaran Fase 0, crash saat dibuka 2026-12-03): jangan panggil
  * method android.webkit / androidx.webkit apa pun (termasuk
  * WebViewFeature.isFeatureSupported) sebelum apply() — method itu me-load
