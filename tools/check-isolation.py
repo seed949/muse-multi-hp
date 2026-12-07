@@ -26,8 +26,8 @@ EXPECTED_CERT_SHA256 = (
     "3C:20:CD:F8:AC:41:93:65:58:3E:D5:14:61:5B:36:CD:EB:A1:A4:E1:"
     "03:20:74:2E:4D:B5:6A:C7:9A:30:9D:DA"
 )
-EXPECTED_VERSION_CODE = 16
-EXPECTED_VERSION_NAME = "0.11.0-diskusi"
+EXPECTED_VERSION_CODE = 17
+EXPECTED_VERSION_NAME = "0.11.1-diskusi"
 EXPECTED_APP_ID = "com.dorry.multimuse"
 
 results = []
@@ -370,7 +370,7 @@ def main():
                     return (needle.encode() in manifest_bytes
                             or needle.encode("utf-16-le") in manifest_bytes)
 
-                check("APK manifest: 7 SpaceActivity + 7 proses + versi 0.11.0-diskusi + OpenLinkActivity + 6 panel Diskusi + izin notifikasi",
+                check("APK manifest: 7 SpaceActivity + 7 proses + versi 0.11.1-diskusi + OpenLinkActivity + 6 panel Diskusi + izin notifikasi",
                       all(in_bytes(f"SpaceActivity{n}") for n in range(1, 8))
                       and all(in_bytes(f":space{n}") for n in range(1, 8))
                       and all(in_bytes(c) for c in

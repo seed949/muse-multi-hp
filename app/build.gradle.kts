@@ -11,8 +11,8 @@ android {
         applicationId = "com.dorry.multimuse"
         minSdk = 28
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.11.0-diskusi"
+        versionCode = 17
+        versionName = "0.11.1-diskusi"
     }
 
     buildTypes {

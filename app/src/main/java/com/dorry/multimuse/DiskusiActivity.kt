@@ -25,6 +25,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import org.json.JSONTokener
 
@@ -516,7 +517,13 @@ open class DiskusiActivity : Activity() {
             addAction(ACTION_EXIT)
             addAction(ACTION_RELAY_STATE)
         }
-        registerReceiver(receiver, filter)
+        // Android 13+ (targetSdk 35): registerReceiver 2-argumen tanpa flag
+        // melempar SecurityException untuk broadcast custom — crash instan
+        // saat ruangan dibuka. Broadcast ini antar-proses dalam aplikasi
+        // sendiri (explicit), jadi RECEIVER_NOT_EXPORTED benar + lebih aman.
+        ContextCompat.registerReceiver(
+            this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
     }
 
     /** Kirim perintah ke panel lain. Timeout → onResult("timeout"). */
