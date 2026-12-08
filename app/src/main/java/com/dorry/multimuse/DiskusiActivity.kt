@@ -39,11 +39,13 @@ import org.json.JSONTokener
  * Claude login sekali juga. Login dilakukan SEKALI per layanan di
  * dashboard (DiskusiLoginActivity) — tidak ada lagi login per panel.
  * IPC broadcast antar-proses v0.11.1 DIHAPUS total; tidak ada receiver
- * sama sekali di Diskusi v0.12.0.
+ * sama sekali di Diskusi v0.12.
  *
  * Pengiriman TERVERIFIKASI: sukses hanya setelah pesan user benar-benar
- * muncul di DOM worker itu (lihat DiskusiWorkerPool.send). "ok-enter"
- * TIDAK PERNAH dianggap sukses. Kegagalan tampil sebagai BARIS SISTEM
+ * muncul di DOM worker itu (lihat DiskusiWorkerPool.send). v0.12.1:
+ * kirim bertahap (isi → tunggu tombol aktif → klik → fallback
+ * form.requestSubmit() → Enter synthetic terakhir); "ok-enter" TIDAK
+ * PERNAH dianggap sukses. Kegagalan tampil sebagai BARIS SISTEM
  * di thread ("Muse 3: tidak terkirim — <sebab>"), bukan cuma toast.
  *
  * KUNCI PIN: gerbang kunci sama seperti SpaceActivity — onCreate dan
@@ -529,8 +531,9 @@ class DiskusiActivity : Activity(), DiskusiWorkerPool.Listener {
         reason == "not-logged-in" -> "belum login — ketuk chip untuk login"
         reason == "no-webview" -> "WebView belum siap"
         reason == "no-input" -> "kotak chat tidak ketemu — mungkin belum login atau DOM situs berubah"
+        reason == "fill-failed" -> "teks tidak masuk ke kotak chat — coba kirim ulang"
         reason == "no-send" -> "teks terisi tapi tombol kirim tidak ketemu — DOM situs mungkin berubah"
-        reason == "unverified" -> "tombol kirim terklik tapi pesan tidak muncul di chat — kemungkinan DOM berubah / situs belum merespons. Coba kirim ulang."
+        reason == "unverified" -> "pesan tidak muncul di chat setelah dikirim — kemungkinan DOM berubah / situs belum merespons. Coba kirim ulang."
         reason == "timeout" -> "tidak merespons dalam 10 detik"
         reason.startsWith("error:") -> "gagal (${reason.removePrefix("error:")})"
         else -> "gagal ($reason)"
@@ -1025,17 +1028,22 @@ class DiskusiActivity : Activity(), DiskusiWorkerPool.Listener {
 
     /**
      * Sekali setelah login Muse terdeteksi: minta pool membuka percakapan
-     * baru untuk worker Muse yang belum punya URL tersimpan, supaya
-     * kelima worker tidak mendarat di satu thread yang sama.
-     * Ini HANYA upaya terbaik — gate W1-W5 live di HP Seed yang
-     * memutuskan; kalau ada worker yang gagal, beri tahu di thread.
+     * baru untuk worker Muse yang belum punya URL thread tersimpan,
+     * supaya kelima worker tidak mendarat di satu thread yang sama.
+     * v0.12.1: thread baru dibuka via router Next.js dan DIVERIFIKASI
+     * segar (hasil "fresh"); worker yang sudah punya URL thread sendiri
+     * dilewati ("skipped"). Ini HANYA upaya terbaik — gate W1-W5 live
+     * di HP Seed yang memutuskan; kalau ada worker yang gagal, beri
+     * tahu di thread.
      */
     private fun maybeEnsureDistinctConversations() {
         val p = pool ?: return
         val museLoggedIn = (0..4).any { loginKnown[it] == true }
         if (!museLoggedIn) return
         p.ensureDistinctConversations { results ->
-            val failed = results.filter { it.second == "not-found" || it.second == "timeout" }
+            val failed = results.filter {
+                it.second != "fresh" && it.second != "skipped"
+            }
             if (failed.isNotEmpty()) {
                 addToThread(
                     DiskusiThreadAdapter.ChatMessage.system(

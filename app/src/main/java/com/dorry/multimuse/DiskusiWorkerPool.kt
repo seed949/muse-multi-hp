@@ -62,7 +62,8 @@ class DiskusiWorkerPool(
     sealed interface SendResult {
         data object Verified : SendResult
         /** reason: "not-logged-in" | "no-webview" | "no-input" |
-         *  "no-send" | "unverified" | "timeout" | "error:..." */
+         *  "fill-failed" | "no-send" | "unverified" | "timeout" |
+         *  "error:..." */
         data class Failed(val reason: String) : SendResult
     }
 
@@ -305,52 +306,162 @@ class DiskusiWorkerPool(
                 onResult(SendResult.Failed("not-logged-in"))
                 return@checkLogin
             }
-            // 1) Baseline: hitung pesan user SEBELUM kirim (untuk log;
-            //    verifikasi memakai isi pesan terakhir, bukan jumlah).
-            eval(index, w.panel.adapter.countUserMessagesScript()) { before ->
+            // 1) Baseline: hitung pesan user SEBELUM kirim (untuk jalur
+            //    verifikasi kedua: jumlah bertambah + composer kosong).
+            eval(index, w.panel.adapter.countUserMessagesScript()) { beforeRaw ->
                 if (destroyed) return@eval
-                // 2) Isi + kirim. "ok" (tombol asli terklik) DAN "ok-enter"
-                //    (fallback Enter) SAMA-SAMA belum sukses — lanjut verifikasi.
-                eval(index, w.panel.adapter.sendScript(JSONObject.quote(text))) { raw ->
+                val before = beforeRaw?.toIntOrNull() ?: 0
+                // 2) Isi composer dulu (dengan baca-balik panjang teks) —
+                //    JANGAN kirim di tick yang sama: React belum sempat
+                //    mengaktifkan tombol kirim (tes live 2026-12-08).
+                eval(index, w.panel.adapter.fillScript(JSONObject.quote(text))) { fillRaw ->
                     if (destroyed) return@eval
-                    Log.d(TAG, "worker=${w.panel.name} send raw=$raw beforeCount=$before")
+                    Log.d(TAG, "worker=${w.panel.name} fill raw=$fillRaw beforeCount=$before")
                     when {
-                        raw == null -> onResult(SendResult.Failed("timeout"))
-                        raw == "no-input" -> onResult(SendResult.Failed("no-input"))
-                        raw == "no-send" -> onResult(SendResult.Failed("no-send"))
-                        raw.startsWith("error:") -> onResult(SendResult.Failed(raw))
-                        raw == "ok" || raw == "ok-enter" ->
-                            pollVerify(index, text, tries = 0, onResult)
-                        else -> onResult(SendResult.Failed("error:$raw"))
+                        fillRaw == null -> onResult(SendResult.Failed("timeout"))
+                        fillRaw == "no-input" -> onResult(SendResult.Failed("no-input"))
+                        fillRaw == "fill-failed" -> onResult(SendResult.Failed("fill-failed"))
+                        fillRaw.startsWith("error:") -> onResult(SendResult.Failed(fillRaw))
+                        fillRaw.startsWith("ok:") -> {
+                            // Beri React waktu mengaktifkan tombol kirim.
+                            val r = Runnable {
+                                if (!destroyed) clickAndSubmit(index, text, before, onResult)
+                            }
+                            pendingRunnables.add(r)
+                            handler.postDelayed(r, SEND_ENABLE_WAIT_MS)
+                        }
+                        else -> onResult(SendResult.Failed("error:$fillRaw"))
                     }
                 }
             }
         }
     }
 
-    /** Verifikasi: tiap 500 ms cek apakah pesan user terakhir mengandung
-     *  80 karakter pertama teks. Lolos → Verified. Timeout (20x = 10 dtk)
-     *  → Failed("unverified") — JUJUR, bukan "terkirim". */
-    private fun pollVerify(index: Int, text: String, tries: Int, onResult: (SendResult) -> Unit) {
+    /** Tahap 2 — klik tombol kirim (coba 2x dengan jeda), lalu fallback
+     *  ke submit form / Enter. */
+    private fun clickAndSubmit(
+        index: Int,
+        text: String,
+        beforeCount: Int,
+        onResult: (SendResult) -> Unit,
+    ) {
+        if (destroyed) return
+        val w = workers[index]
+        eval(index, w.panel.adapter.clickSendScript()) { raw ->
+            if (destroyed) return@eval
+            Log.d(TAG, "worker=${w.panel.name} clickSend raw=$raw")
+            when (raw) {
+                "clicked" -> pollVerify(index, text, beforeCount, tries = 0, onResult)
+                "disabled" -> {
+                    // React belum mengaktifkan tombol — coba sekali lagi.
+                    val r = Runnable {
+                        if (destroyed) return@Runnable
+                        eval(index, w.panel.adapter.clickSendScript()) { raw2 ->
+                            if (destroyed) return@eval
+                            if (raw2 == "clicked") {
+                                pollVerify(index, text, beforeCount, tries = 0, onResult)
+                            } else {
+                                submitViaForm(index, text, beforeCount, onResult)
+                            }
+                        }
+                    }
+                    pendingRunnables.add(r)
+                    handler.postDelayed(r, SEND_ENABLE_WAIT_MS)
+                }
+                else -> submitViaForm(index, text, beforeCount, onResult)
+            }
+        }
+    }
+
+    /** Tahap 3 — submit form (requestSubmit), lalu Enter synthetic
+     *  sebagai upaya terakhir. */
+    private fun submitViaForm(
+        index: Int,
+        text: String,
+        beforeCount: Int,
+        onResult: (SendResult) -> Unit,
+    ) {
+        if (destroyed) return
+        val w = workers[index]
+        eval(index, w.panel.adapter.submitFormScript()) { raw ->
+            if (destroyed) return@eval
+            Log.d(TAG, "worker=${w.panel.name} submitForm raw=$raw")
+            if (raw == "submitted") {
+                pollVerify(index, text, beforeCount, tries = 0, onResult)
+            } else {
+                // Terakhir: synthetic Enter. Di muse.ai ini sering TIDAK
+                // memicu submit — hanya upaya terakhir sebelum verifikasi
+                // yang memutuskan gagal / berhasil.
+                eval(index, w.panel.adapter.enterFallbackScript()) {
+                    if (!destroyed) pollVerify(index, text, beforeCount, tries = 0, onResult)
+                }
+            }
+        }
+    }
+
+    /** Verifikasi dua jalur, tiap 500 ms, maks 10 detik:
+     *  (1) teks: pesan user terakhir mengandung 80 karakter pertama
+     *      teks yang dikirim (verifyUserMessageScript);
+     *  (2) hitung: jumlah bubble user bertambah DAN composer kosong
+     *      (untuk kasus teks terpotong / dirender ulang situs).
+     *  Lolos salah satu → Verified. Timeout → Failed("unverified") —
+     *  JUJUR, bukan "terkirim". */
+    private fun pollVerify(
+        index: Int,
+        text: String,
+        beforeCount: Int,
+        tries: Int,
+        onResult: (SendResult) -> Unit,
+    ) {
         val w = workers[index]
         if (destroyed) return
         eval(index, w.panel.adapter.verifyUserMessageScript(JSONObject.quote(text))) { hit ->
             if (destroyed) return@eval
-            Log.d(TAG, "worker=${w.panel.name} verify tries=$tries hit=$hit")
-            when {
-                hit == "1" -> onResult(SendResult.Verified)
-                tries >= VERIFY_MAX_TRIES -> onResult(SendResult.Failed("unverified"))
-                else -> {
-                    lateinit var runnable: Runnable
-                    runnable = Runnable {
-                        pendingRunnables.remove(runnable)
-                        pollVerify(index, text, tries + 1, onResult)
+            Log.d(TAG, "worker=${w.panel.name} verify tries=$tries hit=$hit beforeCount=$beforeCount")
+            if (hit == "1") {
+                onResult(SendResult.Verified)
+                return@eval
+            }
+            // Jalur kedua: jumlah bubble bertambah + composer kosong.
+            eval(index, w.panel.adapter.countUserMessagesScript()) { nowRaw ->
+                if (destroyed) return@eval
+                val now = nowRaw?.toIntOrNull() ?: beforeCount
+                if (now > beforeCount) {
+                    eval(index, w.panel.adapter.isComposerEmptyScript()) { empty ->
+                        if (destroyed) return@eval
+                        if (empty == "1") {
+                            Log.d(TAG, "worker=${w.panel.name} verify via count $beforeCount->$now")
+                            onResult(SendResult.Verified)
+                        } else {
+                            scheduleVerifyRetry(index, text, beforeCount, tries, onResult)
+                        }
                     }
-                    pendingRunnables.add(runnable)
-                    handler.postDelayed(runnable, VERIFY_POLL_MS)
+                } else {
+                    scheduleVerifyRetry(index, text, beforeCount, tries, onResult)
                 }
             }
         }
+    }
+
+    private fun scheduleVerifyRetry(
+        index: Int,
+        text: String,
+        beforeCount: Int,
+        tries: Int,
+        onResult: (SendResult) -> Unit,
+    ) {
+        if (destroyed) return
+        if (tries >= VERIFY_MAX_TRIES) {
+            onResult(SendResult.Failed("unverified"))
+            return
+        }
+        lateinit var runnable: Runnable
+        runnable = Runnable {
+            pendingRunnables.remove(runnable)
+            pollVerify(index, text, beforeCount, tries + 1, onResult)
+        }
+        pendingRunnables.add(runnable)
+        handler.postDelayed(runnable, VERIFY_POLL_MS)
     }
 
     // ================= Baca / deteksi mengetik / stop =================
@@ -396,17 +507,26 @@ class DiskusiWorkerPool(
      * Pastikan kelima worker Muse berada di 5 percakapan BERBEDA, bukan
      * satu thread yang sama.
      *
-     * Dipanggil sekali setelah login Muse terdeteksi, hanya untuk worker
-     * Muse yang BELUM punya URL percakapan tersimpan: tiap worker mencoba
-     * mengklik tombol "percakapan baru" di situsnya. URL hasil navigasi
-     * tersimpan otomatis lewat doUpdateVisitedHistory → buka berikutnya
-     * kembali ke percakapan itu.
+     * v0.12.0 HANYA mengklik tombol "percakapan baru" di sidebar —
+     * tombol itu kemungkinan tersembunyi di viewport WebView 1x1px,
+     * dan hasilnya TIDAK PERNAH diverifikasi; kelima worker memuat
+     * `https://muse.ai` yang sama, dan muse.ai memulihkan thread
+     * terakhir dari localStorage bersama → kelima worker numpuk di
+     * SATU percakapan ("tumpang tindih", tes live 2026-12-08).
      *
-     * Hasil per worker lewat [cb]: "clicked" | "not-found" | "timeout" |
-     * "skipped" (sudah punya URL tersimpan / belum login). Ini HANYA
-     * upaya terbaik — GATE W1-W5 (probe live di HP Seed) yang memutuskan
-     * apakah worker benar-benar independen; kalau gate gagal, JANGAN
-     * klaim berfungsi.
+     * v0.12.1 (berurutan, satu worker demi satu):
+     *  1. Worker yang URL tersimpannya sudah thread asli
+     *     (`/thread/<id>`) dilewati ("skipped") — threadnya dipertahankan.
+     *  2. Yang lain: buka thread baru via router Next.js
+     *     (`window.next.router.push('/thread/new')`); kalau router
+     *     tidak tersedia, muat langsung `https://muse.ai/thread/new`.
+     *  3. VERIFIKASI thread segar (URL `/thread/...` + 0 bubble user);
+     *     kalau gagal, fallback terakhir klik tombol "New chat" lama.
+     *
+     * Hasil per worker lewat [cb]: "fresh" | "skipped" |
+     * "clicked-unverified" | "not-found" | "timeout". GATE W1–W5
+     * (probe live di HP Seed) yang memutuskan apakah worker
+     * benar-benar independen; kalau gate gagal, JANGAN klaim berfungsi.
      */
     fun ensureDistinctConversations(cb: (List<Pair<Int, String>>) -> Unit) {
         val results = mutableListOf<Pair<Int, String>>()
@@ -416,24 +536,108 @@ class DiskusiWorkerPool(
                 return
             }
             val w = workers[i]
-            val hasSavedUrl = DiskusiSessionStore.workerUrl(activity, i) != null
-            if (hasSavedUrl || w.state != WorkerState.READY) {
+            val saved = DiskusiSessionStore.workerUrl(activity, i)
+            if ((saved != null && isRealThreadUrl(saved)) ||
+                w.state != WorkerState.READY
+            ) {
+                // Sudah punya thread sendiri, atau belum siap — jangan
+                // diutak-atik (thread yang sudah ada dipertahankan).
                 results.add(i to "skipped")
                 next(i + 1)
                 return
             }
-            eval(i, w.panel.adapter.newChatScript()) { raw ->
-                val result = when (raw) {
-                    "1" -> "clicked"
-                    "0" -> "not-found"
-                    else -> "timeout"
+            // Langkah 1 — thread baru via router Next.js.
+            eval(i, w.panel.adapter.newThreadScript()) { raw ->
+                if (destroyed) return@eval
+                when (raw) {
+                    "ok-router" -> pollFresh(i, tries = 0) { ok ->
+                        finishDistinct(i, ok, results, ::next)
+                    }
+                    else -> {
+                        // Langkah 2 — muat langsung /thread/new.
+                        loadThreadNew(i)
+                        pollFresh(i, tries = 0) { ok ->
+                            finishDistinct(i, ok, results, ::next)
+                        }
+                    }
                 }
-                Log.d(TAG, "worker=${w.panel.name} newChat result=$result")
-                results.add(i to result)
-                next(i + 1)
             }
         }
         next(0)
+    }
+
+    /** URL thread asli (bukan home, bukan /thread/new yang belum berisi
+     *  apa-apa). URL begini dipertahankan — worker sudah punya
+     *  percakapannya sendiri. */
+    private fun isRealThreadUrl(url: String): Boolean {
+        val clean = url.substringBefore('?').substringBefore('#')
+        return clean.contains("/thread/") &&
+            !clean.endsWith("/thread/new") &&
+            !clean.endsWith("/thread/new/")
+    }
+
+    /** Muat halaman thread baru langsung (fallback kalau router Next.js
+     *  tidak tersedia di WebView ini). */
+    private fun loadThreadNew(index: Int) {
+        val w = workers[index]
+        val url = "https://muse.ai/thread/new"
+        Log.d(TAG, "worker=${w.panel.name} loadThreadNew $url")
+        w.webView?.loadUrl(url)
+    }
+
+    /** Tunggu sampai worker [index] berada di thread segar (maks 10 dtk),
+     *  lalu panggil [cb] dengan hasilnya. */
+    private fun pollFresh(index: Int, tries: Int, cb: (Boolean) -> Unit) {
+        val w = workers[index]
+        if (destroyed) return
+        eval(index, w.panel.adapter.freshThreadScript()) { hit ->
+            if (destroyed) return@eval
+            Log.d(TAG, "worker=${w.panel.name} fresh tries=$tries hit=$hit")
+            when {
+                hit == "1" -> cb(true)
+                tries >= FRESH_MAX_TRIES -> cb(false)
+                else -> {
+                    lateinit var runnable: Runnable
+                    runnable = Runnable {
+                        pendingRunnables.remove(runnable)
+                        pollFresh(index, tries + 1, cb)
+                    }
+                    pendingRunnables.add(runnable)
+                    handler.postDelayed(runnable, FRESH_POLL_MS)
+                }
+            }
+        }
+    }
+
+    /** Selesaikan satu worker di ensureDistinctConversations: kalau
+     *  thread segar sudah terverifikasi → "fresh"; kalau belum, coba
+     *  sekali klik tombol "New chat" lama, lalu verifikasi singkat. */
+    private fun finishDistinct(
+        index: Int,
+        fresh: Boolean,
+        results: MutableList<Pair<Int, String>>,
+        next: (Int) -> Unit,
+    ) {
+        if (destroyed) return
+        if (fresh) {
+            results.add(index to "fresh")
+            next(index + 1)
+            return
+        }
+        val w = workers[index]
+        eval(index, w.panel.adapter.newChatScript()) { raw ->
+            if (destroyed) return@eval
+            if (raw == "1") {
+                pollFresh(index, tries = FRESH_MAX_TRIES - FRESH_LEGACY_TRIES) { ok2 ->
+                    results.add(index to if (ok2) "fresh" else "clicked-unverified")
+                    next(index + 1)
+                }
+            } else {
+                Log.d(TAG, "worker=${w.panel.name} distinct FAILED raw=$raw")
+                results.add(index to if (raw == "0") "not-found" else "timeout")
+                next(index + 1)
+            }
+        }
     }
 
     companion object {
@@ -447,5 +651,19 @@ class DiskusiWorkerPool(
 
         /** Verifikasi kirim: maks pengecekan (20 x 500 ms = 10 detik). */
         private const val VERIFY_MAX_TRIES = 20
+
+        /** Kirim bertahap: jeda setelah isi composer sebelum klik tombol
+         *  kirim (supaya React mengaktifkan tombol). */
+        private const val SEND_ENABLE_WAIT_MS = 500L
+
+        /** Thread segar: jeda antar pengecekan. */
+        private const val FRESH_POLL_MS = 500L
+
+        /** Thread segar: maks pengecekan (20 x 500 ms = 10 detik). */
+        private const val FRESH_MAX_TRIES = 20
+
+        /** Thread segar via klik tombol lama: sisa pengecekan (8 x 500 ms
+         *  = 4 detik). */
+        private const val FRESH_LEGACY_TRIES = 8
     }
 }
