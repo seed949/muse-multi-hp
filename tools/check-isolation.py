@@ -179,9 +179,14 @@ def main():
     check("diskusi: kirim terverifikasi, ok-enter BUKAN sukses",
           "SendResult.Verified" in pool_code
           and "pollVerify" in pool_code
-          and "ok-enter" in pool_code
+          and "enterFallbackScript" in pool_code
+          and "fillScript" in pool_code
+          and "clickSendScript" in pool_code
+          and "submitFormScript" in pool_code
           and "setDataDirectorySuffix" not in pool_code,
-          "Verified hanya sesudah pesan muncul di DOM; folder default bersama")
+          "v0.12.1: kirim bertahap (isi -> klik -> form -> Enter terakhir); "
+          "Verified hanya dari pollVerify sesudah pesan muncul di DOM; "
+          "folder default bersama")
     check("diskusi: folder default = folder bersama (MuseMultiApp tanpa suffix Diskusi)",
           '"space"' in app_code,
           "guard yang sama — tanpa mengubah MuseMultiApp")
