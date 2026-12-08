@@ -255,7 +255,7 @@ open class DiskusiActivity : Activity() {
         if (MuseMultiApp.isolationFailed) {
             AlertDialog.Builder(this)
                 .setTitle("Isolasi tidak didukung")
-                .setMessage("HP tidak mendukung isolasi Ruangan Diskusi. Ruangan tidak dibuka supaya sesi akun tidak bocor ke Space lain.")
+                .setMessage("HP tidak mendukung isolasi 6 Tab. Tab tidak dibuka supaya sesi akun tidak bocor ke Space lain.")
                 .setPositiveButton("OK") { _, _ -> finish() }
                 .setCancelable(false)
                 .show()

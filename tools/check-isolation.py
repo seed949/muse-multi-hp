@@ -26,8 +26,8 @@ EXPECTED_CERT_SHA256 = (
     "3C:20:CD:F8:AC:41:93:65:58:3E:D5:14:61:5B:36:CD:EB:A1:A4:E1:"
     "03:20:74:2E:4D:B5:6A:C7:9A:30:9D:DA"
 )
-EXPECTED_VERSION_CODE = 20
-EXPECTED_VERSION_NAME = "0.13.0-tabs"
+EXPECTED_VERSION_CODE = 21
+EXPECTED_VERSION_NAME = "0.13.1-tabs"
 EXPECTED_APP_ID = "com.dorry.multimuse"
 
 results = []
@@ -142,7 +142,7 @@ def main():
     check("(c) WebView hanya dibuat di SpaceActivity.kt (bukan dashboard)",
           not bad, f"pelanggar: {bad}" if bad else "MainActivity/Adapter/Shortcuts bersih")
 
-    # ---------- fitur v0.11.0-diskusi: Ruangan Diskusi (6 panel) ----------
+    # ---------- fitur v0.11.0: 6 Tab (6 panel) ----------
     diskusi_classes = ["DiskusiMuse1Activity", "DiskusiMuse2Activity",
                        "DiskusiMuse3Activity", "DiskusiMuse4Activity",
                        "DiskusiMuse5Activity", "DiskusiClaudeActivity"]
@@ -409,9 +409,13 @@ def main():
                       and in_bytes("android.permission.POST_NOTIFICATIONS"))
                 if "resources.arsc" in names:
                     arsc = zf.read("resources.arsc")
-                    check("APK: string 'Ruangan Diskusi' ada di resources",
-                          b"Ruangan Diskusi" in arsc
-                          or "Ruangan Diskusi".encode("utf-16-le") in arsc)
+                    check("APK: string '6 Tab' ada di resources, 'Ruangan Diskusi' TIDAK ada",
+                          (b"6 Tab" in arsc
+                           or "6 Tab".encode("utf-16-le") in arsc)
+                          and b"Ruangan Diskusi" not in arsc
+                          and "Ruangan Diskusi".encode("utf-16-le") not in arsc)
+                    check("APK dex: TIDAK berisi 'Ruangan Diskusi'",
+                          b"Ruangan Diskusi" not in dex)
                 for needle in ("onRenderProcessGone", "setDataDirectorySuffix",
                                "app_webview_space", "resetData", "acceptsImages",
                                "LockActivity", "LockStore", "BiometricPrompt",
