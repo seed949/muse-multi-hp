@@ -1,5 +1,7 @@
 # Fase 3: edge cases (penanganan crash WebView, reset data satu Space, tes kebocoran sesi), release-signed.
-# Diskusi: Ruangan Diskusi (satu layar chat grup, 6 WebView tersembunyi 1 proses, login sekali per layanan, kirim terverifikasi) — v0.12.1-diskusi.
+# Diskusi: Ruangan Diskusi (5 panel Muse terisolasi + Claude, kirim ke semua, koreksi, estafet, ganti nama panel) — v0.11.0-diskusi.
+# v0.13.0-tabs (2026-12-08): REVERT layar grup v0.12.x ke 6 tab v0.11.1 — layar grup gagal di tes live (kotak chat tidak ketemu,
+# tidak ada balasan worker). Basis kode = v0.11.1 + migrasi login TabLoginMigration (warisi login dari folder bersama v0.12.x).
 # Pola dari seed949/peanuts-native .github/workflows/build-apk.yml (branch joy-g67-za-locked):
 # ubuntu-24.04, JDK 17 Temurin, sdkmanager install platform + build-tools 36.0.0,
 # ./gradlew assembleRelease, sign dengan apksigner + keystore dari secrets,

@@ -362,9 +362,10 @@ class LockActivity : FragmentActivity() {
                 startActivity(Shortcuts.spaceIntent(this, space))
             }
         } else if (target == TARGET_DISKUSI) {
-            // Ruangan Diskusi v0.12.0: satu activity (tidak ada lagi
-            // tab pertama / panel Muse 1 — ruangan kini satu layar grup).
-            startActivity(Intent(this, DiskusiActivity::class.java))
+            // Ruangan Diskusi: buka lagi ruangannya setelah buka kunci —
+            // tab pertama (Muse 1). Instance panel yang melempar ke sini
+            // menutup diri; panel lain masih di tumpukan di bawah.
+            startActivity(Intent(this, DiskusiMuse1Activity::class.java))
         }
         finish()
     }

@@ -4,3 +4,5 @@ Muse Multi HP — multi-akun WebView untuk muse.ai
 Fase 0 LOLOS (2026-12-03): login muse.ai berhasil di WebView + sesi bertahan setelah tutup-buka.
 Fase 1: MVP — 5 Space terisolasi (tiap Space proses Android sendiri + folder data WebView sendiri, login tidak bocor antar Space).
 Diskusi (v0.11.0): Ruangan Diskusi — 6 tab (5 panel Muse dengan login terpisah + Claude, tanpa Gemini), tiap panel proses terisolasi sendiri, kirim ke semua + minta dikoreksi + mode estafet (maks 3 ronde) + ganti nama panel (tekan lama tab).
+v0.12.0–v0.12.1: layar grup satu layar (6 WebView tersembunyi, 1 proses) — GAGAL di tes live 8 Des 2026 (kotak chat tidak ketemu, tidak ada balasan worker) — DIHAPUS.
+v0.13.0-tabs: KEMBALI ke 6 tab v0.11.1 (basis kode v0.11.1 + migrasi login dari folder bersama v0.12.x, TabLoginMigration).

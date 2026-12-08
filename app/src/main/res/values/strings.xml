@@ -6,20 +6,11 @@
     <string name="add_space">+ Tambah Space</string>
     <string name="diskusi_button">💬 Ruangan Diskusi</string>
     <string name="diskusi_title">Ruangan Diskusi</string>
-    <string name="diskusi_hint">Login sekali untuk Muse dan sekali untuk Claude di dashboard — kelima Muse memakai login yang sama. Tekan lama chip AI untuk ganti nama. Kalau tombol kirim tidak bekerja di satu worker, kegagalan dilaporkan di thread — bukan diam-diam.</string>
+    <string name="diskusi_hint">Tiap panel Muse punya login sendiri — login dulu di tiap panel kalau diminta. Tekan lama tab untuk ganti nama panel. Kalau tombol kirim tidak bekerja di satu panel, ketik manual di panel itu.</string>
     <string name="diskusi_input_hint">Tulis pesan untuk para AI…</string>
     <string name="diskusi_send_all">Kirim ke semua</string>
     <string name="diskusi_correct">Minta dikoreksi</string>
     <string name="diskusi_relay">Mode estafet</string>
     <string name="diskusi_stop">■ STOP</string>
-    <string name="diskusi_copy_transcript">Salin transkrip</string>
-    <string name="diskusi_rename_title">Ganti nama worker</string>
-    <string name="diskusi_login_section">Ruangan Diskusi — login</string>
-    <string name="diskusi_login_muse">Login Muse</string>
-    <string name="diskusi_login_claude">Login Claude</string>
-    <string name="diskusi_login_title_muse">Login Muse</string>
-    <string name="diskusi_login_title_claude">Login Claude</string>
-    <string name="diskusi_login_check">Periksa login</string>
-    <string name="diskusi_login_logout">Keluar</string>
-    <string name="diskusi_login_hint">Silakan login di halaman ini. Kalau sudah login, ketuk “Periksa login”.</string>
+    <string name="diskusi_rename_title">Ganti nama panel</string>
 </resources>
