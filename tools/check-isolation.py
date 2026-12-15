@@ -26,8 +26,8 @@ EXPECTED_CERT_SHA256 = (
     "3C:20:CD:F8:AC:41:93:65:58:3E:D5:14:61:5B:36:CD:EB:A1:A4:E1:"
     "03:20:74:2E:4D:B5:6A:C7:9A:30:9D:DA"
 )
-EXPECTED_VERSION_CODE = 21
-EXPECTED_VERSION_NAME = "0.13.1-tabs"
+EXPECTED_VERSION_CODE = 22
+EXPECTED_VERSION_NAME = "0.14.0-elegan"
 EXPECTED_APP_ID = "com.dorry.multimuse"
 
 results = []
@@ -409,9 +409,9 @@ def main():
                       and in_bytes("android.permission.POST_NOTIFICATIONS"))
                 if "resources.arsc" in names:
                     arsc = zf.read("resources.arsc")
-                    check("APK: string '6 Tab' ada di resources, 'Ruangan Diskusi' TIDAK ada",
-                          (b"6 Tab" in arsc
-                           or "6 Tab".encode("utf-16-le") in arsc)
+                    check("APK: string 'Diskusi Discord' ada di resources, 'Ruangan Diskusi' TIDAK ada",
+                          (b"Diskusi Discord" in arsc
+                           or "Diskusi Discord".encode("utf-16-le") in arsc)
                           and b"Ruangan Diskusi" not in arsc
                           and "Ruangan Diskusi".encode("utf-16-le") not in arsc)
                     check("APK dex: TIDAK berisi 'Ruangan Diskusi'",
@@ -441,6 +441,22 @@ def main():
                 warn("APK: keytool tidak tersedia — sertifikat tidak dicek")
             except subprocess.TimeoutExpired:
                 warn("APK: keytool timeout — sertifikat tidak dicek")
+
+    # ---------- fitur v0.14: dashboard elegan + Discord ----------
+    dash = (src_main / "java/com/dorry/multimuse/DashboardLogic.kt").read_text()
+    check("v0.14: DashboardLogic ringkasan + tema + label waktu",
+          "fun summary" in dash and "fun parseTheme" in dash and "fun relativeLabel" in dash
+          and "DashboardTheme" in dash)
+    check("v0.14: dock melayang + kartu + ringkasan + tema di dashboard",
+          "buildDock" in ma and "refreshSummary" in ma and "showThemeDialog" in ma
+          and "REQ_WALLPAPER" in ma and "takePersistableUriPermission" in ma)
+    check("v0.14: Diskusi membuka Discord tanpa token bot",
+          "openDiscord" in ma and "com.discord" in ma
+          and "discord.com/channels/@me" in ma
+          and "DISCORD_TOKEN" not in ma and "Bot " not in ma)
+    check("v0.14: terakhir dibuka dicatat per slot (bukan klaim login)",
+          "fun markOpened" in store and "fun lastOpened" in store
+          and "last_opened_$slot" in store)
 
     failed = [r for r in results if not r[1]]
     print(f"\n{len(results) - len(failed)}/{len(results)} cek lolos"

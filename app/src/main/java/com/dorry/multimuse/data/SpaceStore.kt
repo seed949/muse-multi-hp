@@ -164,8 +164,19 @@ object SpaceStore {
 
     private fun clearLastUrl(context: Context, slot: Int) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().remove("last_url_$slot").apply()
+            .edit().remove("last_url_$slot").remove("last_opened_$slot").apply()
     }
+
+    /** v0.14: kapan slot ini terakhir dibuka dari dashboard (epoch ms, 0 = belum pernah).
+     *  Ini BUKAN status login — aplikasi tidak tahu isi sesi WebView. */
+    fun markOpened(context: Context, slot: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putLong("last_opened_$slot", System.currentTimeMillis()).apply()
+    }
+
+    fun lastOpened(context: Context, slot: Int): Long =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getLong("last_opened_$slot", 0L)
 
     private fun killSpaceProcess(context: Context, slot: Int) {
         try {

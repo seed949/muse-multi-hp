@@ -1,5 +1,6 @@
 # Fase 3: edge cases (penanganan crash WebView, reset data satu Space, tes kebocoran sesi), release-signed.
 # Diskusi: Ruangan Diskusi (5 panel Muse terisolasi + Claude, kirim ke semua, koreksi, estafet, ganti nama panel) — v0.11.0-diskusi.
+# v0.14.0-elegan (16 Des 2026): dashboard elegan, dock melayang, ringkasan sesi, tema/wallpaper, Diskusi membuka Discord tanpa token bot.
 # v0.13.0-tabs (2026-12-08): REVERT layar grup v0.12.x ke 6 tab v0.11.1 — layar grup gagal di tes live (kotak chat tidak ketemu,
 # tidak ada balasan worker). Basis kode = v0.11.1 + migrasi login TabLoginMigration (warisi login dari folder bersama v0.12.x).
 # Pola dari seed949/peanuts-native .github/workflows/build-apk.yml (branch joy-g67-za-locked):
@@ -68,7 +69,7 @@ jobs:
       - name: Build release APK
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --console=plain
+          ./gradlew testDebugUnitTest assembleRelease --console=plain
 
       - name: Sign and verify release APK
         env:

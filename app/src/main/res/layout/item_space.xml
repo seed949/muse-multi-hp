@@ -1,36 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/space_card"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="horizontal"
-    android:padding="12dp"
-    android:layout_marginBottom="8dp"
+    android:padding="16dp"
+    android:layout_marginBottom="12dp"
+    android:elevation="3dp"
     android:background="#FFFFFFFF"
     android:gravity="center_vertical">
 
     <TextView
         android:id="@+id/space_icon"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
         android:gravity="center"
         android:textColor="#FFFFFFFF"
-        android:textSize="22sp"
+        android:textSize="24sp"
         android:textStyle="bold" />
 
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:layout_marginStart="12dp"
+        android:layout_marginStart="14dp"
         android:orientation="vertical">
 
         <TextView
             android:id="@+id/space_name"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textSize="17sp"
+            android:textSize="18sp"
             android:textStyle="bold"
-            android:textColor="#FF1A1A2E" />
+            android:textColor="#FF241722" />
+
+        <TextView
+            android:id="@+id/space_status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:textSize="13sp"
+            android:textColor="#FFE84A8A" />
 
         <TextView
             android:id="@+id/space_url"
@@ -38,7 +48,14 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:textSize="13sp"
-            android:textColor="#FF666666" />
-
+            android:textColor="#FF7A6472" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/space_chevron"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="›"
+        android:textSize="30sp"
+        android:textColor="#FFC9A7B8" />
 </LinearLayout>

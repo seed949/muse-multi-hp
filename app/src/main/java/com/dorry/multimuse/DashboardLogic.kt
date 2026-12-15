@@ -1,0 +1,84 @@
+package com.dorry.multimuse
+
+import android.content.Context
+import android.net.Uri
+
+/** Tema dashboard v0.14. CUSTOM = gambar pilihan Seed sendiri. */
+enum class DashboardTheme { PINK, DARK, LIGHT, CUSTOM }
+
+/**
+ * Logika murni dashboard (ringkasan sesi, label waktu, tema) — dipisah
+ * dari Activity supaya bisa diuji unit tanpa Android UI.
+ * Status login TIDAK pernah ditebak dari sini: yang diketahui aplikasi
+ * hanya "pernah dibuka / belum", bukan "sudah login".
+ */
+object DashboardLogic {
+    fun parseTheme(raw: String?): DashboardTheme = when (raw?.lowercase()) {
+        "dark" -> DashboardTheme.DARK
+        "light" -> DashboardTheme.LIGHT
+        "custom" -> DashboardTheme.CUSTOM
+        else -> DashboardTheme.PINK
+    }
+
+    fun relativeLabel(openedMs: Long, nowMs: Long): String {
+        if (openedMs <= 0L) return "belum pernah dibuka"
+        val diff = (nowMs - openedMs).coerceAtLeast(0L)
+        val minutes = diff / 60_000L
+        val hours = diff / 3_600_000L
+        val days = diff / 86_400_000L
+        return when {
+            minutes < 1 -> "baru saja"
+            minutes < 60 -> "$minutes menit lalu"
+            hours < 24 -> "$hours jam lalu"
+            else -> "$days hari lalu"
+        }
+    }
+
+    fun summary(
+        totalSlots: Int,
+        filled: Int,
+        lastName: String?,
+        lastOpenedMs: Long,
+        nowMs: Long,
+    ): String {
+        val head = "$filled dari $totalSlots slot terisi"
+        return if (lastName.isNullOrBlank() || lastOpenedMs <= 0L) {
+            "$head • Belum ada Space dibuka"
+        } else {
+            "$head • Terakhir: $lastName (${relativeLabel(lastOpenedMs, nowMs)})"
+        }
+    }
+}
+
+/** Pilihan tema + wallpaper dashboard, tersimpan di SharedPreferences.
+ *  Gambar sendiri disimpan sebagai URI dokumen dengan izin baca persisten
+ *  (ACTION_OPEN_DOCUMENT) — file aslinya tetap milik Seed, tidak disalin,
+ *  tidak diunggah ke mana pun. */
+object DashboardPrefs {
+    private const val PREFS = "muse_multi_dashboard"
+    private const val KEY_THEME = "theme"
+    private const val KEY_WALLPAPER = "wallpaper_uri"
+
+    fun theme(context: Context): DashboardTheme =
+        DashboardLogic.parseTheme(
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_THEME, null),
+        )
+
+    fun setTheme(context: Context, theme: DashboardTheme) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_THEME, theme.name.lowercase()).apply()
+    }
+
+    fun wallpaperUri(context: Context): Uri? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_WALLPAPER, null)?.let { Uri.parse(it) }
+
+    fun setWallpaper(context: Context, uri: Uri) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_WALLPAPER, uri.toString())
+            .putString(KEY_THEME, DashboardTheme.CUSTOM.name.lowercase())
+            .apply()
+    }
+}

@@ -11,8 +11,8 @@ android {
         applicationId = "com.dorry.multimuse"
         minSdk = 28
         targetSdk = 35
-        versionCode = 21
-        versionName = "0.13.1-tabs"
+        versionCode = 22
+        versionName = "0.14.0-elegan"
     }
 
     buildTypes {
@@ -42,5 +42,6 @@ dependencies {
     // untuk LockActivity; fragment-ktx menyediakannya tanpa AppCompat).
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.fragment:fragment-ktx:1.8.5")
+    testImplementation("junit:junit:4.13.2")
 }
 

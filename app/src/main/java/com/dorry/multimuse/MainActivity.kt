@@ -23,6 +23,8 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -52,6 +54,7 @@ class MainActivity : Activity() {
         private const val REQ_CREATE_BACKUP = 2001
         private const val REQ_OPEN_BACKUP = 2002
         private const val REQ_NOTIFICATIONS = 2003
+        private const val REQ_WALLPAPER = 2004
     }
 
     private lateinit var adapter: SpaceAdapter
@@ -91,9 +94,11 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btn_lock_settings).setOnClickListener { showLockSettings() }
         findViewById<Button>(R.id.btn_backup).setOnClickListener { showBackupInfo() }
         findViewById<Button>(R.id.btn_restore).setOnClickListener { launchRestorePicker() }
-        findViewById<Button>(R.id.btn_diskusi).setOnClickListener {
-            DiskusiActivity.launchRoom(this)
-        }
+        // Seed 16 Des 2026: diskusi pindah ke Discord biar bisa online
+        // bareng. Tombol ini hanya membuka Discord (aplikasi bila ada,
+        // browser bila tidak) — TANPA token bot di APK.
+        findViewById<Button>(R.id.btn_diskusi).setOnClickListener { openDiscord() }
+        findViewById<Button>(R.id.btn_theme).setOnClickListener { showThemeDialog() }
         refreshEmptyState()
         Shortcuts.refresh(this)
         maybeAskNotificationPermission()
@@ -117,6 +122,17 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) return
         val uri: Uri = data?.data ?: return
+        if (requestCode == REQ_WALLPAPER) {
+            try {
+                contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            } catch (e: Exception) { /* izin sementara tetap bisa dipakai sesi ini */ }
+            DashboardPrefs.setWallpaper(this, uri)
+            applyTheme()
+            Toast.makeText(this, "Wallpaper dashboard diganti", Toast.LENGTH_SHORT).show()
+            return
+        }
         when (requestCode) {
             REQ_CREATE_BACKUP -> writeBackupFile(uri)
             REQ_OPEN_BACKUP -> readBackupFile(uri)
@@ -140,8 +156,12 @@ class MainActivity : Activity() {
 
     private fun reload() {
         spaces = SpaceStore.load(this)
+        adapter.lastOpened = { space -> SpaceStore.lastOpened(this, space.slot) }
         adapter.update(spaces)
         refreshEmptyState()
+        refreshSummary()
+        buildDock()
+        applyTheme()
         findViewById<Button>(R.id.btn_lock_settings).text =
             if (LockStore.isEnabled(this)) "Kunci aplikasi: Aktif" else "Kunci aplikasi: Nonaktif"
         Shortcuts.refresh(this)
@@ -203,7 +223,187 @@ class MainActivity : Activity() {
     }
 
     private fun openSpace(space: Space) {
+        SpaceStore.markOpened(this, space.slot)
         startActivity(Shortcuts.spaceIntent(this, space))
+    }
+
+    // ================= v0.14: ringkasan, dock, tema, Discord =================
+
+    private fun refreshSummary() {
+        val last = spaces.maxByOrNull { SpaceStore.lastOpened(this, it.slot) }
+        val lastMs = last?.let { SpaceStore.lastOpened(this, it.slot) } ?: 0L
+        findViewById<TextView>(R.id.summary_text).text = DashboardLogic.summary(
+            totalSlots = SpaceStore.MAX_SPACES,
+            filled = spaces.size,
+            lastName = last?.name,
+            lastOpenedMs = lastMs,
+            nowMs = System.currentTimeMillis(),
+        )
+    }
+
+    /** Dock melayang: satu tombol bulat per Space + tombol Discord. */
+    private fun buildDock() {
+        val dock = findViewById<LinearLayout>(R.id.dock)
+        dock.removeAllViews()
+        val dark = DashboardPrefs.theme(this) == DashboardTheme.DARK
+        dock.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(32).toFloat()
+            setColor(if (dark) 0xE62A2230.toInt() else 0xE6FFFFFF.toInt())
+            setStroke(dp(1), if (dark) 0x33FFFFFF else 0x1AE84A8A)
+        }
+        spaces.forEach { space ->
+            val btn = TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply {
+                    marginEnd = dp(6)
+                }
+                gravity = Gravity.CENTER
+                text = space.icon.ifEmpty { "M" }
+                textSize = 20f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(space.color)
+                }
+                contentDescription = "Buka ${space.name}"
+                setOnClickListener { openSpace(space) }
+                setOnLongClickListener { showSpaceMenu(space); true }
+            }
+            dock.addView(btn)
+        }
+        val discord = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
+            gravity = Gravity.CENTER
+            text = "💬"
+            textSize = 20f
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xFF5865F2.toInt())
+            }
+            contentDescription = "Diskusi Discord"
+            setOnClickListener { openDiscord() }
+        }
+        dock.addView(discord)
+    }
+
+    /** Buka Discord: aplikasi resmi bila terpasang, browser bila tidak.
+     *  Tidak ada token bot, tidak ada login otomatis dari aplikasi ini. */
+    private fun openDiscord() {
+        val web = Intent(Intent.ACTION_VIEW, Uri.parse("https://discord.com/channels/@me"))
+        val app = Intent(web).setPackage("com.discord")
+        try {
+            startActivity(app)
+        } catch (e: ActivityNotFoundException) {
+            try {
+                startActivity(web)
+            } catch (e2: ActivityNotFoundException) {
+                Toast.makeText(this, "Tidak ada aplikasi Discord / browser", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun showThemeDialog() {
+        val labels = arrayOf("Pink (khas Seed)", "Gelap", "Terang", "Gambar sendiri…")
+        val current = when (DashboardPrefs.theme(this)) {
+            DashboardTheme.PINK -> 0
+            DashboardTheme.DARK -> 1
+            DashboardTheme.LIGHT -> 2
+            DashboardTheme.CUSTOM -> 3
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Tema dashboard")
+            .setSingleChoiceItems(labels, current) { dialog, which ->
+                dialog.dismiss()
+                when (which) {
+                    0 -> { DashboardPrefs.setTheme(this, DashboardTheme.PINK); applyTheme(); buildDock() }
+                    1 -> { DashboardPrefs.setTheme(this, DashboardTheme.DARK); applyTheme(); buildDock() }
+                    2 -> { DashboardPrefs.setTheme(this, DashboardTheme.LIGHT); applyTheme(); buildDock() }
+                    3 -> launchWallpaperPicker()
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun launchWallpaperPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        try {
+            startActivityForResult(intent, REQ_WALLPAPER)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, "Tidak ada pemilih gambar di HP ini", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** Terapkan tema ke dashboard. Kartu tetap terbaca di semua tema;
+     *  wallpaper gambar sendiri diberi lapisan terang lembut. */
+    private fun applyTheme() {
+        val theme = DashboardPrefs.theme(this)
+        val root = findViewById<FrameLayout>(R.id.root)
+        val wallpaper = findViewById<ImageView>(R.id.wallpaper)
+        val scrim = findViewById<View>(R.id.wallpaper_scrim)
+        val title = findViewById<TextView>(R.id.title)
+        val subtitle = findViewById<TextView>(R.id.subtitle)
+        val summaryCard = findViewById<LinearLayout>(R.id.summary_card)
+        val summaryText = findViewById<TextView>(R.id.summary_text)
+        val dark = theme == DashboardTheme.DARK
+        wallpaper.visibility = View.GONE
+        scrim.visibility = View.GONE
+        when (theme) {
+            DashboardTheme.PINK -> root.setBackgroundColor(0xFFFFF1F6.toInt())
+            DashboardTheme.LIGHT -> root.setBackgroundColor(0xFFF7F7F9.toInt())
+            DashboardTheme.DARK -> root.setBackgroundColor(0xFF17131C.toInt())
+            DashboardTheme.CUSTOM -> {
+                root.setBackgroundColor(0xFFFFF1F6.toInt())
+                val uri = DashboardPrefs.wallpaperUri(this)
+                if (uri != null) {
+                    try {
+                        wallpaper.setImageURI(uri)
+                        wallpaper.visibility = View.VISIBLE
+                        scrim.visibility = View.VISIBLE
+                    } catch (e: Exception) {
+                        wallpaper.visibility = View.GONE
+                        scrim.visibility = View.GONE
+                    }
+                }
+            }
+        }
+        val titleColor = if (dark) 0xFFF6EEF4.toInt() else 0xFF241722.toInt()
+        val mutedColor = if (dark) 0xFFB9A6B8.toInt() else 0xFF7A6472.toInt()
+        val cardColor = if (dark) 0xFF241D2B.toInt() else 0xFFFFFFFF.toInt()
+        title.setTextColor(titleColor)
+        subtitle.setTextColor(mutedColor)
+        summaryText.setTextColor(titleColor)
+        summaryCard.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(22).toFloat()
+            setColor(cardColor)
+        }
+        adapter.cardColor = cardColor
+        adapter.titleColor = titleColor
+        adapter.mutedColor = mutedColor
+        adapter.notifyDataSetChanged()
+        // Tombol utama pink aksen, sisanya kartu lembut.
+        styleButton(R.id.btn_add_space, 0xFFE84A8A.toInt(), Color.WHITE)
+        styleButton(R.id.btn_diskusi, 0xFF5865F2.toInt(), Color.WHITE)
+        listOf(R.id.btn_theme, R.id.btn_lock_settings, R.id.btn_backup, R.id.btn_restore)
+            .forEach { styleButton(it, cardColor, titleColor) }
+    }
+
+    private fun styleButton(id: Int, bg: Int, fg: Int) {
+        findViewById<Button>(id).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(16).toFloat()
+                setColor(bg)
+            }
+            setTextColor(fg)
+            elevation = dp(2).toFloat()
+        }
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()

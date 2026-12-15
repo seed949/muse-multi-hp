@@ -7,3 +7,6 @@ Fase 1: MVP — 5 Space terisolasi (tiap Space proses Android sendiri + folder d
 v0.12.0–v0.12.1: layar grup satu layar (6 WebView tersembunyi, 1 proses) — GAGAL di tes live 8 Des 2026 (kotak chat tidak ketemu, tidak ada balasan worker) — DIHAPUS.
 v0.13.0-tabs: KEMBALI ke 6 tab v0.11.1 (basis kode v0.11.1 + migrasi login dari folder bersama v0.12.x, TabLoginMigration).
 v0.13.1-tabs: HAPUS total tulisan "Ruangan Diskusi" dari layar (Seed, 8 Des 09:28 WIB) — tombol dashboard + judul layar kini "6 Tab".
+
+
+v0.14.0-elegan (16 Des 2026): dashboard premium (kartu membulat, bayangan lembut, pink aksen, tipografi besar), dock melayang pindah slot, ringkasan sesi (slot terisi + terakhir dibuka, bukan klaim login), tema Pink/Gelap/Terang/gambar sendiri tersimpan, tombol Diskusi membuka Discord (aplikasi bila terpasang, browser bila tidak) tanpa token bot. Pilih banyak file unggahan WebView sudah ada sejak Fase 2 (mengikuti mode situs). Tanpa auto-approve, tanpa simpan sandi, tanpa VPN/proxy.
