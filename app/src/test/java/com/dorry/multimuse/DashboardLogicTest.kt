@@ -14,8 +14,8 @@ class DashboardLogicTest {
     }
     @Test fun relativeLabels() {
         assertEquals("baru saja", DashboardLogic.relativeLabel(10_000L, 20_000L))
-        assertEquals("2 jam lalu", DashboardLogic.relativeLabel(0L, 7_200_000L))
-        assertEquals("belum pernah dibuka", DashboardLogic.relativeLabel(0L, 7_200_000L))
+        assertEquals("2 jam lalu", DashboardLogic.relativeLabel(1L, 7_200_001L))
+        assertEquals("belum pernah dibuka", DashboardLogic.relativeLabel(1L, 7_200_001L))
     }
     @Test fun themeParseFallsBackPink() {
         assertEquals(DashboardTheme.DARK, DashboardLogic.parseTheme("dark"))
