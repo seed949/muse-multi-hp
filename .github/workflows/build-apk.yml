@@ -69,7 +69,11 @@ jobs:
       - name: Build release APK
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleRelease --console=plain
+          set -o pipefail
+          ./gradlew testDebugUnitTest assembleRelease --console=plain 2>&1 | tee "$RUNNER_TEMP/build.log" || {
+            grep -E "e: |error:|FAILED|What went wrong" -A 4 "$RUNNER_TEMP/build.log" | head -120 | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
 
       - name: Sign and verify release APK
         env:
