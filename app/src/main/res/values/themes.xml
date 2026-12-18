@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v0.15.1: tema terang supaya ikon status bar (sinyal, jam, baterai)
+         gelap dan kelihatan di latar pink. Tema lama Theme.Material
+         membuat ikon putih di latar terang = tidak kelihatan.
+         Warna bar diganti dari kode mengikuti tema dashboard. -->
+    <style name="Theme.MuseMulti" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#FFFFF1F6</item>
+        <item name="android:navigationBarColor">#FFFFF1F6</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowBackground">#FFFFF1F6</item>
+    </style>
+</resources>
