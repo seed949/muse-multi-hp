@@ -96,12 +96,85 @@ object DownloadFix {
         return httpCode == null || httpCode in 500..599
     }
 
+    /**
+     * Pesan gagal menyebut kode HTTP persisnya (v0.16.2) supaya
+     * kegagalan berikutnya bisa didiagnosis dari screenshot Seed —
+     * "jaringan tersendat" saja menyembunyikan sebab asli.
+     */
     fun friendlyError(httpCode: Int?): String = when (httpCode) {
         null -> "jaringan tersendat, coba lagi sebentar"
-        401, 403 -> "server menolak unduhan ini, coba buka lagi tautannya lalu unduh ulang"
-        404, 410 -> "file tidak ditemukan di server, tautannya mungkin sudah kedaluwarsa"
-        in 500..599 -> "server sedang bermasalah, coba lagi nanti"
-        else -> "server menjawab $httpCode"
+        401, 403 -> "server menolak unduhan ini (HTTP $httpCode), coba buka lagi tautannya lalu unduh ulang"
+        404, 410 -> "file tidak ditemukan di server (HTTP $httpCode), tautannya mungkin sudah kedaluwarsa"
+        407 -> "proxy slot ini menolak login (HTTP 407), cek alamat dan sandi proxy-nya"
+        in 500..599 -> "server sedang bermasalah (HTTP $httpCode), coba lagi nanti"
+        else -> "server menjawab HTTP $httpCode"
+    }
+
+    /** Sebab persis dari exception jaringan, Bahasa Indonesia sederhana. */
+    fun errorForException(e: Exception): String {
+        val kind = e.javaClass.simpleName
+        val base = when (e) {
+            is java.net.SocketTimeoutException ->
+                "koneksi ke server habis waktu, jaringan lambat atau server tidak menjawab"
+            is java.net.UnknownHostException ->
+                "tidak bisa menghubungi server, cek koneksi internet"
+            is javax.net.ssl.SSLException ->
+                "koneksi aman (SSL) ke server gagal"
+            is java.net.ConnectException ->
+                "tidak bisa tersambung ke server"
+            is java.net.SocketException ->
+                "koneksi terputus di tengah unduhan"
+            else -> "jaringan tersendat, coba lagi sebentar"
+        }
+        return "$base ($kind)"
+    }
+
+    /** Error dari halaman (JS) diteruskan apa adanya tapi dibersihkan. */
+    fun pageErrorMessage(raw: String): String {
+        val clean = raw.replace(Regex("\\s+"), " ").trim().take(160)
+        return if (clean.isEmpty()) {
+            "halaman gagal menyerahkan file-nya"
+        } else {
+            "halaman gagal menyerahkan file-nya: $clean"
+        }
+    }
+
+    /**
+     * Header Proxy-Authorization manual hanya untuk URL http.
+     * Untuk https, HttpURLConnection membuka CONNECT ke proxy dan
+     * Authenticator yang menjawab tantangan 407 di sana; header manual
+     * justru terkirim ke server tujuan di dalam TLS (bocor + bisa
+     * ditolak server). SOCKS tidak memakai header ini sama sekali.
+     */
+    fun proxyAuthHeaderNeeded(proxyScheme: String, url: String): Boolean =
+        !proxyScheme.startsWith("socks") && url.startsWith("http://", ignoreCase = true)
+
+    /** Header Range untuk melanjutkan unduhan yang sudah sebagian. */
+    fun rangeHeader(bytesDone: Long): String? =
+        if (bytesDone > 0) "bytes=$bytesDone-" else null
+
+    /** Awal rentang dari header Content-Range, null kalau tidak terbaca. */
+    fun contentRangeStart(header: String?): Long? {
+        if (header.isNullOrBlank()) return null
+        val match = Regex("bytes\\s+(\\d+)-").find(header) ?: return null
+        return match.groupValues[1].toLongOrNull()
+    }
+
+    /**
+     * Keputusan saat server menjawab permintaan Range:
+     * 206 dengan awal persis di byte kita -> sambung (APPEND);
+     * 200/416/range meleset -> tulis ulang dari awal (RESTART);
+     * kode lain -> gagal (FAIL).
+     */
+    fun resumeAction(httpCode: Int, bytesDone: Long, contentRange: String?): ResumeAction = when {
+        httpCode == 206 && bytesDone > 0 ->
+            if (contentRangeStart(contentRange) == bytesDone) ResumeAction.APPEND
+            else ResumeAction.RESTART
+        httpCode == 416 && bytesDone > 0 -> ResumeAction.RESTART
+        // 200 padahal kita minta Range: server kirim dari awal lagi.
+        httpCode == 200 && bytesDone > 0 -> ResumeAction.RESTART
+        httpCode in 200..299 -> ResumeAction.APPEND
+        else -> ResumeAction.FAIL
     }
 
     fun chunkCount(totalBytes: Long): Long =
@@ -117,3 +190,79 @@ object DownloadFix {
 
 /** Kegagalan unduhan dengan kode HTTP bila ada (untuk keputusan retry). */
 class DownloadException(message: String, val httpCode: Int? = null) : Exception(message)
+
+/** Keputusan menyambung unduhan sebagian (lihat DownloadFix.resumeAction). */
+enum class ResumeAction { APPEND, RESTART, FAIL }
+
+/**
+ * Skrip JS unduhan blob (v0.16.2) — murni string, teruji unit.
+ *
+ * Root cause kegagalan lampiran video muse.ai di v0.16.1:
+ * 1. JS lama memuat SELURUH blob ke memori (`b.arrayBuffer()` utuh,
+ *    ditambah `r.blob()`), lalu membangun string per karakter —
+ *    video 51 detik cukup besar untuk membuat renderer WebView
+ *    kehabisan memori / JS gagal, dan kegagalannya dilaporkan
+ *    sebagai "jaringan tersendat".
+ * 2. Halaman lazim mencabut blob URL (revokeObjectURL) segera
+ *    setelah klik unduh; fetch(blob:) kita yang datang belakangan
+ *    lalu gagal karena URL-nya sudah tidak ada.
+ *
+ * Perbaikan: hook dipasang tiap halaman selesai dimuat — setiap
+ * createObjectURL dicatat Blob-nya di registry dan revoke ditunda,
+ * jadi blob tetap bisa dibaca walau halaman sudah mencabut URL-nya.
+ * Pembacaan per potongan Blob.slice().arrayBuffer() (memori tetap
+ * sebesar satu potongan), bukan file utuh.
+ */
+object DownloadJs {
+
+    /** Pasang hook registry blob. Aman dipanggil berkali-kali. */
+    fun hookScript(): String =
+        "(function(){if(window.__seedDownloadHook)return;window.__seedDownloadHook=1;" +
+            "window.__seedBlobs={};" +
+            "var create=URL.createObjectURL.bind(URL);" +
+            "var revoke=URL.revokeObjectURL.bind(URL);" +
+            "URL.createObjectURL=function(o){var u=create(o);" +
+            "try{if(o&&o.size!==undefined){window.__seedBlobs[u]=o;" +
+            "var keys=Object.keys(window.__seedBlobs);" +
+            "while(keys.length>8){var k=keys.shift();delete window.__seedBlobs[k];}}}" +
+            "catch(e){}return u;};" +
+            "URL.revokeObjectURL=function(u){" +
+            "setTimeout(function(){try{revoke(u);}catch(e){}" +
+            "delete window.__seedBlobs[u];},120000);};})()"
+
+    /** Baca blob (registry dulu, fetch cadangan) per potongan ke jembatan. */
+    /** Kutip string untuk JS tanpa org.json (logika murni, teruji unit). */
+    fun jsQuote(s: String): String {
+        val sb = StringBuilder("\"")
+        for (c in s) {
+            when (c) {
+                '"' -> sb.append("\\\"")
+                '\\' -> sb.append("\\\\")
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '<' -> sb.append("\\u003c")
+                else -> if (c < ' ') sb.append("\\u%04x".format(c.code)) else sb.append(c)
+            }
+        }
+        return sb.append('"').toString()
+    }
+
+    fun blobDownloadScript(url: String, fileName: String, mimeType: String, chunkBytes: Int): String {
+        val q = { s: String -> jsQuote(s) }
+        return "(async function(){try{" +
+            "var url=" + q(url) + ";" +
+            "var name=" + q(fileName) + ";" +
+            "var mime=" + q(mimeType) + ";" +
+            "var b=(window.__seedBlobs&&window.__seedBlobs[url])||null;" +
+            "if(!b){var r=await fetch(url);b=await r.blob();}" +
+            "if(!mime)mime=b.type;" +
+            "if(!SeedDownload.beginBlob(name,mime,b.size))return;" +
+            "for(var i=0;i<b.size;i+=" + chunkBytes + "){" +
+            "var part=new Uint8Array(await b.slice(i,Math.min(i+" + chunkBytes + ",b.size)).arrayBuffer());" +
+            "var s='';for(var j=0;j<part.length;j+=8192){" +
+            "s+=String.fromCharCode.apply(null,part.subarray(j,Math.min(j+8192,part.length)));}" +
+            "if(!SeedDownload.blobChunk(name,btoa(s)))return;}" +
+            "SeedDownload.endBlob(name,mime);" +
+            "}catch(e){SeedDownload.failed(String(e&&e.message?e.message:e))}})()"
+    }
+}
