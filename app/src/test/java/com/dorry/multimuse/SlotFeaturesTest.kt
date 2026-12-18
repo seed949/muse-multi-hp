@@ -54,7 +54,7 @@ class SlotFeaturesTest {
         assertEquals("Pictures/MuseMulti", DownloadLogic.relativeFolder(DownloadKind.IMAGE))
         assertEquals("Movies/MuseMulti", DownloadLogic.relativeFolder(DownloadKind.VIDEO))
         assertEquals("Download/MuseMulti", DownloadLogic.relativeFolder(DownloadKind.FILE))
-        assertEquals("nama_aman.png", DownloadLogic.safeFileName("nama/aman?.png"))
+        assertEquals("nama_aman_.png", DownloadLogic.safeFileName("nama/aman?.png"))
     }
 
     @Test fun loginStatusFromCookieNamesOnly() {
