@@ -55,3 +55,22 @@ lebih besar daripada memperbaiki root cause di mesin yang ada.
 ## Batas jujur
 Belum teruji di HP fisik Seed. Skenario uji ulang: putar video → unduh;
 unduh → Batal → bar langsung hilang dan file setengah jadi tidak ada.
+
+## Audit izin (Play Protect memblokir 0.16.0, 18 Des 2026)
+
+Izin tersisa di manifest 0.16.1:
+- INTERNET, ACCESS_NETWORK_STATE — normal, perlu WebView.
+- CAMERA, RECORD_AUDIO — runtime, hanya saat Seed menyetujui dialog
+  (upload foto / panggilan suara). RECORD_AUDIO sudah ada sebelum 0.16.
+- ACCESS_COARSE_LOCATION — runtime, hanya saat website minta lokasi
+  dan Seed menyetujui. ACCESS_FINE_LOCATION (presisi) DIBUANG di 0.16.1:
+  lokasi perkiraan cukup, izin lebih ringan.
+- USE_BIOMETRIC — normal, kunci PIN/biometrik.
+- POST_NOTIFICATIONS — runtime, hanya setelah Seed menyetujui.
+- REQUEST_INSTALL_PACKAGES — BARU di 0.16.0 untuk update dalam
+  aplikasi. Ini pemicu Play Protect paling mungkin: izin pasang paket
+  dari aplikasi sideload yang belum dikenal Play Protect dianggap
+  berisiko tinggi. Trade-off: membuangnya = update dalam aplikasi mati
+  (kembali install APK manual tiap versi). Fitur ini disetujui Seed,
+  jadi dipertahankan; Seed menekan "Tetap instal" sekali, versi
+  berikutnya dari tanda tangan yang sama biasanya tidak diblokir lagi.
