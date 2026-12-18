@@ -18,6 +18,9 @@
          WebView tidak bisa menerima push, jadi ini notifikasi lokal saat
          Space masih berjalan di latar belakang — bukan push dari server. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- v0.16: update dalam aplikasi. Seed tetap menekan Pasang di
+         installer sistem; aplikasi tidak pernah memasang diam-diam. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <uses-feature
         android:name="android.hardware.camera"
@@ -75,7 +78,7 @@
         </activity>
         <!-- Tiap Space jalan di prosesnya sendiri dengan folder data WebView
              sendiri (suffix spaceN). Jangan ubah jumlah/nama proses tanpa
-             mengubah SpaceStore.MAX_SPACES + SpaceActivity1..7. -->
+             mengubah SpaceStore.MAX_SPACES + SpaceActivity1..10. -->
         <activity
             android:name=".SpaceActivity1"
             android:exported="false"
@@ -117,6 +120,24 @@
             android:exported="false"
             android:launchMode="singleTask"
             android:process=":space7"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
+            android:name=".SpaceActivity8"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:process=":space8"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
+            android:name=".SpaceActivity9"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:process=":space9"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
+            android:name=".SpaceActivity10"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:process=":space10"
             android:configChanges="orientation|screenSize|keyboardHidden" />
         <!-- Ruangan Diskusi: SATU PROSES PER PANEL (v0.11.0) — lima panel
              Muse login ke situs yang sama (muse.ai), dan cookie WebView
