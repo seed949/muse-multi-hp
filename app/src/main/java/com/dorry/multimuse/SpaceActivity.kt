@@ -48,6 +48,7 @@ import com.dorry.multimuse.data.ProxyStore
 import com.dorry.multimuse.data.Space
 import com.dorry.multimuse.data.SpaceStore
 import com.dorry.multimuse.data.ThemeFile
+import com.dorry.multimuse.data.ZoomStore
 import java.util.concurrent.Executor
 import java.io.File
 import java.text.SimpleDateFormat
@@ -124,6 +125,8 @@ open class SpaceActivity : Activity() {
     private lateinit var downloadText: TextView
     private lateinit var downloadProgress: ProgressBar
     private lateinit var returnButton: Button
+    private var zoomPercent: Int = 100
+    private lateinit var zoomLabel: TextView
 
     /** Tidur hemat RAM (fitur 8): matikan proses setelah lama di latar. */
     private val sleepHandler = Handler(Looper.getMainLooper())
@@ -245,6 +248,13 @@ open class SpaceActivity : Activity() {
         findViewById<Button>(R.id.btn_fullscreen).setOnClickListener {
             toggleFullscreen()
         }
+        zoomPercent = ZoomStore.load(this, slot)
+        zoomLabel = findViewById(R.id.zoom_label)
+        zoomLabel.text = ZoomLogic.label(zoomPercent)
+        findViewById<Button>(R.id.btn_zoom_in).setOnClickListener { stepZoom(true) }
+        findViewById<Button>(R.id.btn_zoom_out).setOnClickListener { stepZoom(false) }
+        // Ketuk persen = balik 100%.
+        zoomLabel.setOnClickListener { setZoom(100) }
         progressBar = findViewById(R.id.space_progress)
         webViewContainer = findViewById(R.id.webview_container)
         crashView = findViewById(R.id.crash_view)
@@ -362,6 +372,12 @@ open class SpaceActivity : Activity() {
     private fun setupWebView(wv: WebView) {
         wv.settings.javaScriptEnabled = true
         wv.settings.domStorageEnabled = true
+        // v0.16.4: cubit untuk zoom, tanpa tombol zoom bawaan yang
+        // menutupi halaman; tombol −/+ di bilah atas untuk langkah tetap.
+        wv.settings.setSupportZoom(true)
+        wv.settings.builtInZoomControls = true
+        wv.settings.displayZoomControls = false
+        wv.setInitialScale(zoomPercent)
         applyThemeSync(wv)
         // Jembatan unduhan blob: halaman menyerahkan isi file sebagai base64.
         wv.addJavascriptInterface(DownloadBridge(), "SeedDownload")
@@ -909,6 +925,25 @@ open class SpaceActivity : Activity() {
     private var fullscreenOn = false
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+
+    /** Langkah zoom halaman (v0.16.4), tersimpan per slot. */
+    private fun stepZoom(up: Boolean) {
+        setZoom(if (up) ZoomLogic.next(zoomPercent) else ZoomLogic.prev(zoomPercent))
+    }
+
+    private fun setZoom(target: Int) {
+        val t = ZoomLogic.normalize(target)
+        if (t == zoomPercent) { toastZoom(); return }
+        if (::webView.isInitialized) webView.zoomBy(ZoomLogic.factor(zoomPercent, t))
+        zoomPercent = t
+        ZoomStore.save(this, slot, t)
+        if (::zoomLabel.isInitialized) zoomLabel.text = ZoomLogic.label(t)
+        toastZoom()
+    }
+
+    private fun toastZoom() {
+        Toast.makeText(this, "Zoom " + ZoomLogic.label(zoomPercent), Toast.LENGTH_SHORT).show()
+    }
 
     private fun toggleFullscreen() {
         fullscreenOn = !fullscreenOn
