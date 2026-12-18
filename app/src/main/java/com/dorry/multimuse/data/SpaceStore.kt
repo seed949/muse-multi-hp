@@ -12,7 +12,7 @@ import java.util.UUID
  * Satu-satunya sumber daftar Space untuk dashboard, SpaceActivity, dan shortcuts.
  *
  * Palet warna per slot (tetap — supaya warna Space konsisten):
- * slot 1 teal, 2 violet, 3 coral, 4 hijau, 5 amber, 6 pink, 7 biru.
+ * slot 1 teal, 2 violet, 3 coral, 4 hijau, 5 amber, 6 pink, 7 biru, 8 ungu, 9 tosca tua, 10 magenta tua.
  *
  * Fase 2: Seed bisa memilih sendiri warna + ikon Space (8 warna, 8 ikon)
  * saat buat/edit Space; pilihan tersimpan di model Space.
@@ -20,7 +20,7 @@ import java.util.UUID
 object SpaceStore {
     private const val PREFS = "muse_multi_spaces"
     private const val KEY = "spaces_json"
-    const val MAX_SPACES = 7
+    const val MAX_SPACES = 10
     const val DEFAULT_HOME_URL = "https://muse.ai"
 
     val SLOT_COLORS = intArrayOf(
@@ -31,6 +31,9 @@ object SpaceStore {
         0xFFF2A93B.toInt(), // amber
         0xFFE84A8A.toInt(), // pink
         0xFF2E7DE9.toInt(), // biru
+        0xFF8E44AD.toInt(), // ungu (slot 8, v0.16)
+        0xFF00838F.toInt(), // tosca tua (slot 9)
+        0xFFAD1457.toInt(), // magenta tua (slot 10)
     )
 
     /** 8 warna pilihan saat buat/edit Space (Fase 2). */
@@ -131,6 +134,7 @@ object SpaceStore {
         clearLastUrl(context, space.slot)
         ProxyStore.clear(context, space.slot)
         LoginStatusStore.clear(context, space.slot)
+        SlotStateStore.clear(context, space.slot)
         AvatarStore.delete(context, space.avatarFile)
         val spaces = load(context).filter { it.id != space.id }
         save(context, spaces)
