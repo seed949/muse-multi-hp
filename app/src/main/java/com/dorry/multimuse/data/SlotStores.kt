@@ -232,3 +232,12 @@ object SlotStateStore {
         SharedFiles.delete(context, "unread_$slot.txt")
     }
 }
+
+/** Zoom halaman per slot (v0.16.4), persen langkah ZoomLogic. */
+object ZoomStore {
+    private fun name(slot: Int) = "zoom_$slot.txt"
+    fun save(context: Context, slot: Int, percent: Int) =
+        SharedFiles.write(context, name(slot), percent.toString())
+    fun load(context: Context, slot: Int): Int =
+        com.dorry.multimuse.ZoomLogic.parseStored(SharedFiles.read(context, name(slot)))
+}
