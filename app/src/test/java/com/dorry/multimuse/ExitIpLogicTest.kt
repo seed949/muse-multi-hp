@@ -79,3 +79,14 @@ class PasteLogicTest {
         org.junit.Assert.assertTrue(PasteLogic.messageFor(null).contains("gagal"))
     }
 }
+
+class MetallicTest {
+    @org.junit.Test fun shadeLightensAndDarkens() {
+        val base = 0xFFC86432.toInt() // rgb(200,100,50)
+        val light = Metallic.shade(base, 1.35f)
+        val dark = Metallic.shade(base, 0.5f)
+        org.junit.Assert.assertTrue(((light shr 16) and 0xFF) > 200)
+        org.junit.Assert.assertEquals(100, (dark shr 16) and 0xFF)
+        org.junit.Assert.assertEquals(0xFF, (light ushr 24) and 0xFF)
+    }
+}
