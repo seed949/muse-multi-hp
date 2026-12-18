@@ -26,8 +26,8 @@ EXPECTED_CERT_SHA256 = (
     "3C:20:CD:F8:AC:41:93:65:58:3E:D5:14:61:5B:36:CD:EB:A1:A4:E1:"
     "03:20:74:2E:4D:B5:6A:C7:9A:30:9D:DA"
 )
-EXPECTED_VERSION_CODE = 24
-EXPECTED_VERSION_NAME = "0.15.1-ip-keluar"
+EXPECTED_VERSION_CODE = 25
+EXPECTED_VERSION_NAME = "0.16.0"
 EXPECTED_APP_ID = "com.dorry.multimuse"
 
 results = []
@@ -67,17 +67,17 @@ def main():
 
     # ---------- (a) proses + suffix berbeda per Space ----------
     manifest = (src_main / "AndroidManifest.xml").read_text()
-    procs = re.findall(r'android:name="\.SpaceActivity(\d)"\s*\n?\s*android:exported="false"\s*\n?\s*android:process=":space(\d)"', manifest)
+    procs = re.findall(r'android:name="\.SpaceActivity(\d+)"\s*\n?\s*android:exported="false"\s*\n?\s*android:process=":space(\d+)"', manifest)
     # Fallback longgar: cari pasangan activity/process di mana pun urutannya.
-    if len(procs) != 7:
-        acts = re.findall(r'android:name="\.SpaceActivity(\d)"', manifest)
-        prs = re.findall(r'android:process=":space(\d)"', manifest)
-        ok = sorted(acts) == ["1", "2", "3", "4", "5", "6", "7"] and sorted(prs) == ["1", "2", "3", "4", "5", "6", "7"]
-        check("(a) manifest: 7 SpaceActivity + 7 proses :space1..:space7",
+    if len(procs) != 10:
+        acts = re.findall(r'android:name="\.SpaceActivity(\d+)"', manifest)
+        prs = re.findall(r'android:process=":space(\d+)"', manifest)
+        ok = sorted(acts, key=int) == [str(n) for n in range(1, 11)] and sorted(prs, key=int) == [str(n) for n in range(1, 11)]
+        check("(a) manifest: 10 SpaceActivity + 10 proses :space1..:space10",
               ok, f"activities={sorted(acts)} processes={sorted(prs)}")
     else:
-        ok = all(a == p for a, p in procs) and sorted(a for a, _ in procs) == ["1", "2", "3", "4", "5", "6", "7"]
-        check("(a) manifest: 7 SpaceActivity + 7 proses :space1..:space7",
+        ok = all(a == p for a, p in procs) and sorted((a for a, _ in procs), key=int) == [str(n) for n in range(1, 11)]
+        check("(a) manifest: 10 SpaceActivity + 10 proses :space1..:space10",
               ok, f"pasangan={procs}")
 
     app = (src_main / "java/com/dorry/multimuse/MuseMultiApp.kt").read_text()
@@ -249,9 +249,9 @@ def main():
           and "override val slot = 6" in sa
           and "override val slot = 7" in sa,
           "slot 6/7 mewarisi semua fitur SpaceActivity (upload, izin, crash, kunci)")
-    check("v2: SpaceStore.MAX_SPACES = 7 + SLOT_COLORS 7 warna default",
-          "MAX_SPACES = 7" in store
-          and store.count("0xFF") >= 7
+    check("v0.16: SpaceStore.MAX_SPACES = 10 + SLOT_COLORS 10 warna default",
+          "MAX_SPACES = 10" in store
+          and store.count("0xFF") >= 10
           and "0xFFE84A8A" in store and "0xFF2E7DE9" in store,
           "slot 6 pink, slot 7 biru; create() pakai SLOT_COLORS[slot-1]")
     shortcuts = (src_main / "java/com/dorry/multimuse/Shortcuts.kt").read_text()
@@ -300,9 +300,9 @@ def main():
           and 'android:scheme="https"' in manifest
           and 'android:mimeType="text/plain"' in manifest,
           "muncul di pemilih saat buka tautan dari WhatsApp/Telegram/browser")
-    check("v2: manifest — 7 SpaceActivity + OpenLinkActivity launchMode singleTask",
-          manifest.count('android:launchMode="singleTask"') == 8,
-          "7 SpaceActivity + OpenLinkActivity singleTask (panel Diskusi sengaja "
+    check("v0.16: manifest — 10 SpaceActivity + OpenLinkActivity launchMode singleTask",
+          manifest.count('android:launchMode="singleTask"') == 11,
+          "10 SpaceActivity + OpenLinkActivity singleTask (panel Diskusi sengaja "
           "standard + REORDER_TO_FRONT — singleTask akan mematikan panel di atas target)")
 
     # ---------- fitur v2: notifikasi per Space (lokal, BUKAN push) ----------
@@ -390,9 +390,9 @@ def main():
                     return (needle.encode() in manifest_bytes
                             or needle.encode("utf-16-le") in manifest_bytes)
 
-                check("APK manifest: 7 SpaceActivity + 7 proses + versi 0.11.1-diskusi + OpenLinkActivity + 6 panel Diskusi + izin notifikasi",
-                      all(in_bytes(f"SpaceActivity{n}") for n in range(1, 8))
-                      and all(in_bytes(f":space{n}") for n in range(1, 8))
+                check("APK manifest: 10 SpaceActivity + 10 proses + versi 0.11.1-diskusi + OpenLinkActivity + 6 panel Diskusi + izin notifikasi",
+                      all(in_bytes(f"SpaceActivity{n}") for n in range(1, 11))
+                      and all(in_bytes(f":space{n}") for n in range(1, 11))
                       and all(in_bytes(c) for c in
                               ["DiskusiMuse1Activity", "DiskusiMuse2Activity",
                                "DiskusiMuse3Activity", "DiskusiMuse4Activity",
