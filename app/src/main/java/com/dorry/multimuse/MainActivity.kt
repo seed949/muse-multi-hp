@@ -26,6 +26,7 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -293,29 +294,117 @@ class MainActivity : Activity() {
         openSpace(space)
     }
 
-    /** v0.16: panel tugas lintas akun (baca-saja). */
+    /**
+     * v0.16 panel tugas lintas akun (baca-saja); v0.16.3 dirapikan
+     * jadi kartu per akun selaras pink metalik (permintaan Seed).
+     * Logika baca tidak berubah, hanya tampilan + urutan.
+     */
     private fun showTaskPanel() {
-        val lines = spaces.map { sp ->
-            val t = SlotStateStore.readTasks(this, sp.slot)
-            if (t == null || t.total == 0) {
-                "${sp.name}: belum ada sinyal tugas terbaca"
+        val dark = DashboardPrefs.theme(this) == DashboardTheme.DARK
+        val bySlot = spaces.associateBy { it.slot }
+        val rows = TaskPanelLogic.sorted(
+            spaces.map { TaskPanelRow(it.slot, SlotStateStore.readTasks(this, it.slot)) },
+        )
+        val root = PanelUi.container(this, dark, "Panel tugas semua akun")
+        root.addView(PanelUi.spacer(this, 12))
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        lateinit var dialog: AlertDialog
+        rows.forEach { row ->
+            val space = bySlot[row.slot] ?: return@forEach
+            val counts = row.counts
+            val read = TaskPanelLogic.isRead(counts)
+            val card = PanelUi.card(this, dark, TaskPanelLogic.needsAttention(counts))
+            card.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(10) }
+            card.alpha = if (read) 1f else 0.62f
+            card.addView(TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+                gravity = Gravity.CENTER
+                text = space.icon.ifEmpty { "M" }
+                textSize = 19f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                background = Metallic.iconOval(space.color)
+            })
+            val body = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                ).apply { marginStart = dp(12) }
+            }
+            body.addView(TextView(this).apply {
+                text = space.name
+                textSize = 16f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(PanelUi.titleColor(dark))
+            })
+            if (!read || counts == null) {
+                body.addView(TextView(this).apply {
+                    text = "belum terbaca"
+                    textSize = 12.5f
+                    setTextColor(PanelUi.mutedColor(dark))
+                })
             } else {
-                "${sp.name}: menunggu persetujuan ${t.waitingApproval} · " +
-                    "berjalan ${t.running} · selesai ${t.done}"
+                val chips = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { topMargin = dp(7) }
+                }
+                val waiting = counts.waitingApproval
+                chips.addView(PanelUi.chip(
+                    this, "menunggu", waiting,
+                    if (waiting > 0) 0xFFE64A19.toInt() else 0xFFFFF3E0.toInt(),
+                    if (waiting > 0) Color.WHITE else 0xFFBF360C.toInt(),
+                ))
+                listOf(
+                    PanelUi.chip(
+                        this, "berjalan", counts.running,
+                        0xFFE3F2FD.toInt(), 0xFF1565C0.toInt(),
+                    ),
+                    PanelUi.chip(
+                        this, "selesai", counts.done,
+                        0xFFE8F5E9.toInt(), 0xFF2E7D32.toInt(),
+                    ),
+                ).forEach { chip ->
+                    chip.layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { marginStart = dp(7) }
+                    chips.addView(chip)
+                }
+                body.addView(chips)
             }
+            card.addView(body)
+            card.contentDescription = "Buka ${space.name}"
+            card.setOnClickListener {
+                dialog.dismiss()
+                openSpace(space)
+            }
+            list.addView(card)
         }
-        AlertDialog.Builder(this)
-            .setTitle("Panel tugas semua akun")
-            .setMessage(
-                lines.joinToString("\n") +
-                    "\n\nHanya slot yang masih hidup yang bisa dipantau. " +
-                    "Persetujuan tetap kamu tekan sendiri di slotnya.",
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
             )
-            .setItems(spaces.map { "Buka ${it.name}" }.toTypedArray()) { _, which ->
-                openSpace(spaces[which])
-            }
-            .setNegativeButton("Tutup", null)
-            .show()
+            addView(list)
+        }
+        root.addView(scroll)
+        root.addView(PanelUi.spacer(this, 4))
+        root.addView(PanelUi.note(
+            this, dark,
+            "Ketuk kartu untuk membuka slotnya. Hanya slot yang masih " +
+                "hidup yang terpantau; persetujuan tetap kamu tekan sendiri.",
+        ))
+        root.addView(PanelUi.spacer(this, 12))
+        root.addView(PanelUi.primaryButton(this, "Tutup") { dialog.dismiss() })
+        dialog = AlertDialog.Builder(this).setView(root).create()
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
     }
 
     /** v0.16: monitor RAM + bebaskan memori tanpa logout. */
@@ -324,24 +413,45 @@ class MainActivity : Activity() {
         val info = android.app.ActivityManager.MemoryInfo()
         am.getMemoryInfo(info)
         val alive = aliveSlotProcesses()
-        AlertDialog.Builder(this)
-            .setTitle("RAM")
-            .setMessage(
-                RamLogic.label(info.availMem, info.totalMem) +
-                    "\nSlot yang masih hidup: ${alive.size} dari ${spaces.size}" +
-                    "\n\nBebaskan = tidurkan semua slot. Login tetap aman, " +
-                    "halaman terakhir kembali saat dibuka. Notifikasi slot " +
-                    "berhenti sampai slot dibuka lagi.",
-            )
-            .setPositiveButton("Bebaskan") { _, _ ->
-                alive.forEach { pid ->
-                    try { android.os.Process.killProcess(pid) } catch (e: Exception) { }
-                }
-                Toast.makeText(this, "Slot ditidurkan, login tetap aman", Toast.LENGTH_LONG).show()
-                reload()
+        val dark = DashboardPrefs.theme(this) == DashboardTheme.DARK
+        val root = PanelUi.container(this, dark, "RAM")
+        root.addView(PanelUi.spacer(this, 10))
+        val card = PanelUi.card(this, dark)
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(TextView(this).apply {
+            text = RamLogic.label(info.availMem, info.totalMem)
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(PanelUi.titleColor(dark))
+        })
+        body.addView(TextView(this).apply {
+            text = "Slot yang masih hidup: ${alive.size} dari ${spaces.size}"
+            textSize = 13f
+            setTextColor(PanelUi.mutedColor(dark))
+        })
+        card.addView(body)
+        root.addView(card)
+        root.addView(PanelUi.spacer(this, 10))
+        root.addView(PanelUi.note(
+            this, dark,
+            "Bebaskan = tidurkan semua slot. Login tetap aman, halaman " +
+                "terakhir kembali saat dibuka. Notifikasi slot berhenti " +
+                "sampai slot dibuka lagi.",
+        ))
+        root.addView(PanelUi.spacer(this, 12))
+        lateinit var dialog: AlertDialog
+        root.addView(PanelUi.primaryButton(this, "Bebaskan") {
+            alive.forEach { pid ->
+                try { android.os.Process.killProcess(pid) } catch (e: Exception) { }
             }
-            .setNegativeButton("Tutup", null)
-            .show()
+            Toast.makeText(this, "Slot ditidurkan, login tetap aman", Toast.LENGTH_LONG).show()
+            dialog.dismiss()
+            reload()
+        })
+        root.addView(PanelUi.quietButton(this, dark, "Tutup") { dialog.dismiss() })
+        dialog = AlertDialog.Builder(this).setView(root).create()
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
     }
 
     private fun aliveSlotProcesses(): List<Int> {
