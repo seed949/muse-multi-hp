@@ -370,6 +370,10 @@ open class SpaceActivity : Activity() {
                 progressBar.visibility = View.GONE
                 updateLoginStatus()
                 updateReturnButton(url)
+                // v0.16.2: catat Blob halaman + tunda revokeObjectURL,
+                // supaya lampiran yang diunduh tetap bisa dibaca walau
+                // halaman mencabut blob URL-nya segera setelah klik.
+                view.evaluateJavascript(DownloadJs.hookScript(), null)
             }
 
             /** Proxy berpassword minta login — jawab dari simpanan terenkripsi slot ini. */
@@ -799,14 +803,17 @@ open class SpaceActivity : Activity() {
             val dl = downloader
             val gen = blobGeneration
             dl?.abortBlob()
+            // Sebab persis dari halaman diteruskan (dibersihkan),
+            // bukan disembunyikan jadi "jaringan tersendat".
+            val reason = DownloadFix.pageErrorMessage(message)
             runOnUiThread {
                 if (dl != null) {
-                    failDownloadUi(gen, dl, DownloadException(DownloadFix.friendlyError(null)))
+                    failDownloadUi(gen, dl, DownloadException(reason))
                 } else {
                     hideDownloadBar()
                     Toast.makeText(
                         this@SpaceActivity,
-                        "Unduhan gagal: ${DownloadFix.friendlyError(null)}",
+                        "Unduhan gagal: $reason",
                         Toast.LENGTH_LONG,
                     ).show()
                 }
@@ -1089,21 +1096,13 @@ open class SpaceActivity : Activity() {
                 val gen = downloadSession.begin()
                 blobGeneration = gen
                 showDownloadBar(fileName, -1)
-                val chunk = DownloadFix.BLOB_CHUNK_BYTES
-                val js = "(async function(){try{" +
-                    "var r=await fetch(" + org.json.JSONObject.quote(url) + ");" +
-                    "var b=await r.blob();" +
-                    "var name=" + org.json.JSONObject.quote(fileName) + ";" +
-                    "var mime=" + org.json.JSONObject.quote(mimeType) + "||b.type;" +
-                    "if(!SeedDownload.beginBlob(name,mime,b.size))return;" +
-                    "var buf=new Uint8Array(await b.arrayBuffer());" +
-                    "for(var i=0;i<buf.length;i+=" + chunk + "){" +
-                    "var part=buf.subarray(i,Math.min(i+" + chunk + ",buf.length));" +
-                    "var s='';for(var j=0;j<part.length;j+=8192){" +
-                    "s+=String.fromCharCode.apply(null,part.subarray(j,Math.min(j+8192,part.length)));}" +
-                    "if(!SeedDownload.blobChunk(name,btoa(s)))return;}" +
-                    "SeedDownload.endBlob(name,mime);" +
-                    "}catch(e){SeedDownload.failed(String(e))}})()"
+                // v0.16.2: blob dibaca per potongan slice (bukan
+                // arrayBuffer utuh yang menghabiskan memori untuk
+                // video) dan diambil dari registry hook bila URL-nya
+                // sudah dicabut halaman. Lihat DownloadJs.
+                val js = DownloadJs.blobDownloadScript(
+                    url, fileName, mimeType, DownloadFix.BLOB_CHUNK_BYTES,
+                )
                 webView.evaluateJavascript(js, null)
             }
             url.startsWith("data:") -> {
@@ -1125,19 +1124,30 @@ open class SpaceActivity : Activity() {
                 startBase64Download(fileName, mimeType, base64)
             }
             else -> {
-                val cookie = try {
-                    CookieManager.getInstance().getCookie(url)
-                } catch (e: Exception) {
-                    null
-                }
                 val dl = SlotDownloader(this)
                 downloader = dl
                 val gen = downloadSession.begin()
                 showDownloadBar(fileName, -1)
+                val referer = webView.url
                 Thread {
                     try {
                         val result = dl.downloadHttp(
-                            url, userAgent, cookie, fileName, mimeType, slotProxy,
+                            url,
+                            userAgent,
+                            // Cookie ditanya per host tujuan (termasuk
+                            // setelah redirect), bukan satu cookie untuk
+                            // semua host.
+                            { target ->
+                                try {
+                                    CookieManager.getInstance().getCookie(target)
+                                } catch (e: Exception) {
+                                    null
+                                }
+                            },
+                            referer,
+                            fileName,
+                            mimeType,
+                            slotProxy,
                         ) { percent ->
                             runOnUiThread {
                                 if (downloadSession.shouldShow(gen)) {
