@@ -55,11 +55,21 @@ class SlotDownloader(private val context: Context) {
         if (cancelled) throw DownloadException(DownloadFix.CANCELLED_MESSAGE)
     }
 
-    /** Unduh http/https. onProgress(persen 0..100, -1 = tidak diketahui). */
+    /**
+     * Unduh http/https ke file sementara dulu, baru disimpan rapi.
+     * File sementara membuat percobaan ulang bisa MENYAMBUNG unduhan
+     * sebagian (Range) alih-alih mulai dari nol, dan file setengah
+     * jadi tidak pernah muncul di galeri/folder tujuan.
+     * cookieProvider ditanya per URL tujuan (termasuk setelah
+     * redirect), jadi cookie sesi hanya dikirim ke host yang memang
+     * memilikinya di CookieManager slot ini.
+     * onProgress(persen 0..100, -1 = tidak diketahui).
+     */
     fun downloadHttp(
         url: String,
         userAgent: String,
-        cookie: String?,
+        cookieProvider: (String) -> String?,
+        referer: String?,
         fileName: String,
         mimeType: String?,
         proxy: ProxyConf?,
@@ -68,33 +78,51 @@ class SlotDownloader(private val context: Context) {
         if (DownloadFix.isStreamingUrl(url)) {
             throw DownloadException(DownloadFix.streamingMessage())
         }
-        var attempt = 0
-        while (true) {
-            throwIfCancelled()
-            try {
-                return downloadHttpOnce(url, userAgent, cookie, fileName, mimeType, proxy, onProgress)
-            } catch (e: DownloadException) {
-                if (!DownloadFix.shouldRetry(e.httpCode, cancelled, attempt)) throw e
-                attempt += 1
-            } catch (e: Exception) {
-                if (cancelled) throw DownloadException(DownloadFix.CANCELLED_MESSAGE)
-                if (!DownloadFix.shouldRetry(null, cancelled, attempt)) {
-                    throw DownloadException(DownloadFix.friendlyError(null))
+        val temp = File.createTempFile("unduhan-http-", ".tmp", context.cacheDir)
+        try {
+            var attempt = 0
+            var mime = mimeType
+            while (true) {
+                throwIfCancelled()
+                try {
+                    mime = downloadHttpOnce(
+                        url, userAgent, cookieProvider, referer, proxy, temp, onProgress,
+                    ) ?: mime
+                    break
+                } catch (e: DownloadException) {
+                    if (!DownloadFix.shouldRetry(e.httpCode, cancelled, attempt)) throw e
+                    attempt += 1
+                } catch (e: Exception) {
+                    if (cancelled) throw DownloadException(DownloadFix.CANCELLED_MESSAGE)
+                    if (!DownloadFix.shouldRetry(null, cancelled, attempt)) {
+                        throw DownloadException(DownloadFix.errorForException(e))
+                    }
+                    attempt += 1
                 }
-                attempt += 1
             }
+            throwIfCancelled()
+            val finalMime = DownloadLogic.mimeFor(fileName, mime)
+            FileInputStream(temp).use { input ->
+                return saveStream(input, fileName, finalMime, temp.length(), onProgress)
+            }
+        } finally {
+            try { temp.delete() } catch (e: Exception) { /* abaikan */ }
         }
     }
 
+    /**
+     * Satu percobaan unduh ke [temp] (menyambung isinya bila server
+     * menghormati Range). Mengembalikan Content-Type server bila ada.
+     */
     private fun downloadHttpOnce(
         startUrl: String,
         userAgent: String,
-        cookie: String?,
-        fileName: String,
-        mimeType: String?,
+        cookieProvider: (String) -> String?,
+        referer: String?,
         proxy: ProxyConf?,
+        temp: File,
         onProgress: (Int) -> Unit,
-    ): String {
+    ): String? {
         val javaProxy = proxy?.let {
             Proxy(
                 if (it.scheme.startsWith("socks")) Proxy.Type.SOCKS else Proxy.Type.HTTP,
@@ -102,17 +130,25 @@ class SlotDownloader(private val context: Context) {
             )
         }
         if (proxy != null && !proxy.username.isNullOrEmpty()) {
-            // Proses ini hanya milik satu slot; kredensial proxy slot ini saja.
+            // Proses ini hanya milik satu slot; kredensial proxy slot ini
+            // saja, dan HANYA untuk tantangan dari proxy (CONNECT https /
+            // 407 http / SOCKS) — bukan untuk server tujuan yang meminta
+            // Basic auth, supaya sandi proxy tidak bocor ke server.
             Authenticator.setDefault(object : Authenticator() {
-                override fun getPasswordAuthentication(): PasswordAuthentication =
-                    PasswordAuthentication(proxy.username, proxy.password.orEmpty().toCharArray())
+                override fun getPasswordAuthentication(): PasswordAuthentication? =
+                    if (requestorType == RequestorType.PROXY) {
+                        PasswordAuthentication(proxy.username, proxy.password.orEmpty().toCharArray())
+                    } else {
+                        null
+                    }
             })
         }
         var url = startUrl
-        var sendCookie = cookie
         var redirects = 0
+        var restarts = 0
         while (true) {
             throwIfCancelled()
+            val bytesDone = if (temp.exists()) temp.length() else 0L
             val conn = if (javaProxy != null) {
                 URL(url).openConnection(javaProxy) as HttpURLConnection
             } else {
@@ -126,8 +162,15 @@ class SlotDownloader(private val context: Context) {
                 conn.setRequestProperty("User-Agent", userAgent)
                 conn.setRequestProperty("Accept", "*/*")
                 conn.setRequestProperty("Accept-Encoding", "identity")
-                if (!sendCookie.isNullOrEmpty()) conn.setRequestProperty("Cookie", sendCookie)
-                if (proxy != null && !proxy.scheme.startsWith("socks") && !proxy.username.isNullOrEmpty()) {
+                if (!referer.isNullOrBlank()) conn.setRequestProperty("Referer", referer)
+                val cookie = try { cookieProvider(url) } catch (e: Exception) { null }
+                if (!cookie.isNullOrEmpty()) conn.setRequestProperty("Cookie", cookie)
+                DownloadFix.rangeHeader(bytesDone)?.let {
+                    conn.setRequestProperty("Range", it)
+                }
+                if (proxy != null && !proxy.username.isNullOrEmpty() &&
+                    DownloadFix.proxyAuthHeaderNeeded(proxy.scheme, url)
+                ) {
                     val cred = "${proxy.username}:${proxy.password.orEmpty()}"
                     val b64 = Base64.encodeToString(cred.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
                     conn.setRequestProperty("Proxy-Authorization", "Basic $b64")
@@ -139,26 +182,52 @@ class SlotDownloader(private val context: Context) {
                     if (location.isNullOrBlank() || redirects >= 5) {
                         throw DownloadException(DownloadFix.friendlyError(code), code)
                     }
-                    val next = URL(URL(url), location).toString()
-                    if (!DownloadFix.keepCookie(url, next)) sendCookie = null
-                    url = next
+                    url = URL(URL(url), location).toString()
                     redirects += 1
                     continue
                 }
-                if (code !in 200..299) {
-                    throw DownloadException(DownloadFix.friendlyError(code), code)
+                when (DownloadFix.resumeAction(code, bytesDone, conn.getHeaderField("Content-Range"))) {
+                    ResumeAction.FAIL ->
+                        throw DownloadException(DownloadFix.friendlyError(code), code)
+                    ResumeAction.RESTART -> {
+                        if (code == 200) {
+                            // Server kirim dari awal: kosongkan lalu tulis
+                            // badan jawaban ini, jangan minta ulang.
+                            FileOutputStream(temp, false).close()
+                            return readBody(conn, temp, 0L, onProgress)
+                        }
+                        if (restarts >= 2) {
+                            throw DownloadException(DownloadFix.friendlyError(code), code)
+                        }
+                        restarts += 1
+                        FileOutputStream(temp, false).close()
+                        continue
+                    }
+                    ResumeAction.APPEND -> return readBody(conn, temp, bytesDone, onProgress)
                 }
-                val total = conn.contentLengthLong
-                val mime = DownloadLogic.mimeFor(fileName, mimeType ?: conn.contentType)
-                val input = conn.inputStream
-                activeInput = input
-                input.use { return saveStream(it, fileName, mime, total, onProgress) }
             } finally {
                 if (activeConnection === conn) activeConnection = null
                 activeInput = null
                 conn.disconnect()
             }
         }
+    }
+
+    /** Salin badan jawaban ke file sementara (append dari [bytesDone]). */
+    private fun readBody(
+        conn: HttpURLConnection,
+        temp: File,
+        bytesDone: Long,
+        onProgress: (Int) -> Unit,
+    ): String? {
+        val length = conn.contentLengthLong
+        val total = if (length > 0) bytesDone + length else -1L
+        val input = conn.inputStream
+        activeInput = input
+        FileOutputStream(temp, true).use { out ->
+            copyWithProgress(input, out, total, onProgress, alreadyDone = bytesDone)
+        }
+        return conn.contentType
     }
 
     /** Simpan data: URL kecil (base64 utuh dari halaman). */
@@ -330,9 +399,10 @@ class SlotDownloader(private val context: Context) {
         out: OutputStream,
         total: Long,
         onProgress: (Int) -> Unit,
+        alreadyDone: Long = 0L,
     ) {
         val buffer = ByteArray(64 * 1024)
-        var done = 0L
+        var done = alreadyDone
         var lastPercent = -2
         while (true) {
             if (cancelled) throw DownloadException(DownloadFix.CANCELLED_MESSAGE)
