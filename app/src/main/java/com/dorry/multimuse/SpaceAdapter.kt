@@ -30,6 +30,9 @@ class SpaceAdapter(
     var mutedColor: Int = 0xFF7A6472.toInt()
     var lastOpened: (Space) -> Long = { 0L }
     var loginState: (Space) -> LoginState = { LoginState.UNKNOWN }
+    /** v0.16: kuota terbaca + badge balasan baru per slot. */
+    var quota: (Space) -> QuotaInfo? = { null }
+    var unread: (Space) -> Int = { 0 }
     /** Dipanggil saat pegangan ≡ disentuh — MainActivity mulai drag. */
     var onDragStart: ((RecyclerView.ViewHolder) -> Unit)? = null
 
@@ -92,7 +95,9 @@ class SpaceAdapter(
         val labelPart = if (space.label.isNotEmpty()) " • ${space.label}" else ""
         holder.status.text =
             "$dot ${LoginStatus.label(loginState(space))} • Slot ${space.slot}$labelPart • $openedLabel"
-        holder.url.text = space.homeUrl
+        val badge = BadgeLogic.label(unread(space))
+        holder.url.text = QuotaLogic.label(quota(space)) +
+            (if (badge.isNotEmpty()) "  $badge" else "")
         holder.url.setTextColor(mutedColor)
         holder.chevron.setTextColor(mutedColor)
         holder.drag.setTextColor(mutedColor)
