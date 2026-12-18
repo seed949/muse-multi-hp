@@ -3,12 +3,11 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Fase 2: upload foto (kamera), izin website kamera/mik/lokasi.
+    <!-- Fase 2: upload foto (kamera), izin website kamera/mik/lokasi perkiraan (tanpa lokasi presisi).
          Semua izin ini hanya dipakai setelah Seed menyetujui dialog di
          aplikasi — website tidak pernah dapat izin diam-diam. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- v2: kunci PIN / biometrik (BiometricPrompt). Izin normal — diberikan
          saat install, tidak perlu dialog runtime. -->
