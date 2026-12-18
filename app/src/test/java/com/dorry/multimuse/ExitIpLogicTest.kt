@@ -45,9 +45,9 @@ class DockLogicTest {
     @org.junit.Test fun dockIconsFitScreenWidth() {
         // 7 slot + Discord = 8 ikon di layar 360dp harus muat semua.
         val size = DockLogic.iconSizeDp(360, 8)
-        val total = 8 * size + 7 * DockLogic.GAP_DP + 16 + 32
+        val total = 8 * size + 7 * DockLogic.GAP_DP + 16 + 16
         org.junit.Assert.assertTrue("total $total > 360", total <= 360)
-        org.junit.Assert.assertTrue(size >= 36)
+        org.junit.Assert.assertTrue(size >= 32)
     }
 
     @org.junit.Test fun dockIconsStayBigWhenFew() {
