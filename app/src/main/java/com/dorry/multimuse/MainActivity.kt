@@ -85,6 +85,7 @@ class MainActivity : Activity() {
         TabLoginMigration.migrateFromV012(this)
 
         setContentView(R.layout.activity_main)
+        setupSystemBars()
 
         // Pemakaian pertama: buatkan Space 1 default supaya Seed langsung
         // bisa login tanpa tambah manual dulu.
@@ -118,6 +119,26 @@ class MainActivity : Activity() {
         refreshEmptyState()
         Shortcuts.refresh(this)
         maybeAskNotificationPermission()
+    }
+
+    /**
+     * v0.15.1 (laporan Seed): status bar atas ikonnya putih di latar pink
+     * (tidak kelihatan) dan dock bawah ketutup navigation bar. Beri ruang
+     * sebesar bar sistem: konten turun dari status bar, dock naik dari
+     * navigation bar.
+     */
+    private fun setupSystemBars() {
+        val content = findViewById<LinearLayout>(R.id.content)
+        val dockScroll = findViewById<HorizontalScrollView>(R.id.dock_scroll)
+        SystemBars.onInsets(findViewById(R.id.root)) { top, bottom ->
+            content.setPadding(
+                content.paddingLeft, dp(18) + top,
+                content.paddingRight, dp(104) + bottom,
+            )
+            val lp = dockScroll.layoutParams as FrameLayout.LayoutParams
+            lp.bottomMargin = dp(18) + bottom
+            dockScroll.layoutParams = lp
+        }
     }
 
     override fun onResume() {
@@ -185,7 +206,7 @@ class MainActivity : Activity() {
         buildDock()
         applyTheme()
         findViewById<Button>(R.id.btn_lock_settings).text =
-            if (LockStore.isEnabled(this)) "Kunci aplikasi: Aktif" else "Kunci aplikasi: Nonaktif"
+            if (LockStore.isEnabled(this)) "Kunci: Aktif" else "Kunci: Nonaktif"
         Shortcuts.refresh(this)
     }
 
@@ -274,12 +295,17 @@ class MainActivity : Activity() {
             setColor(if (dark) 0xE62A2230.toInt() else 0xE6FFFFFF.toInt())
             setStroke(dp(1), if (dark) 0x33FFFFFF else 0x1AE84A8A)
         }
+        // v0.15.1: ikon dock mengecil supaya semua muat selebar layar
+        // (7 slot + Discord dulu meluber kepotong tepi).
+        val iconDp = DockLogic.iconSizeDp(
+            resources.configuration.screenWidthDp, spaces.size + 1,
+        )
         spaces.forEach { space ->
             val avatarBitmap = AvatarStore.load(this, space.avatarFile)
             if (avatarBitmap != null) {
                 val img = ImageView(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply {
-                        marginEnd = dp(6)
+                    layoutParams = LinearLayout.LayoutParams(dp(iconDp), dp(iconDp)).apply {
+                        marginEnd = dp(DockLogic.GAP_DP)
                     }
                     setImageBitmap(avatarBitmap)
                     scaleType = ImageView.ScaleType.CENTER_CROP
@@ -297,8 +323,8 @@ class MainActivity : Activity() {
                 return@forEach
             }
             val btn = TextView(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply {
-                    marginEnd = dp(6)
+                layoutParams = LinearLayout.LayoutParams(dp(iconDp), dp(iconDp)).apply {
+                    marginEnd = dp(DockLogic.GAP_DP)
                 }
                 gravity = Gravity.CENTER
                 text = space.icon.ifEmpty { "M" }
@@ -316,7 +342,7 @@ class MainActivity : Activity() {
             dock.addView(btn)
         }
         val discord = TextView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
+            layoutParams = LinearLayout.LayoutParams(dp(iconDp), dp(iconDp))
             gravity = Gravity.CENTER
             text = "💬"
             textSize = 20f
@@ -396,6 +422,12 @@ class MainActivity : Activity() {
         val summaryCard = findViewById<LinearLayout>(R.id.summary_card)
         val summaryText = findViewById<TextView>(R.id.summary_text)
         val dark = theme == DashboardTheme.DARK
+        // Ikon status/navigation bar gelap di tema terang, terang di gelap.
+        SystemBars.paint(
+            this,
+            if (dark) 0xFF17131C.toInt() else 0xFFFFF1F6.toInt(),
+            lightIcons = !dark,
+        )
         wallpaper.visibility = View.GONE
         scrim.visibility = View.GONE
         when (theme) {
