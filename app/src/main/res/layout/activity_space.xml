@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/space_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:fitsSystemWindows="true">
+    android:orientation="vertical">
 
     <!-- Bilah atas Space: judul + tombol "Kembali ke Muse" (selalu terlihat).
          Tombol ini ada karena Seed: waktu buka tautan/web di Space, tidak ada
@@ -29,6 +29,23 @@
             android:textSize="16sp"
             android:textStyle="bold"
             android:textColor="#FFFFFFFF" />
+
+        <Button
+            android:id="@+id/btn_paste_image"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="0dp"
+            android:layout_marginEnd="8dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp"
+            android:text="📋 Tempel"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:textAllCaps="false"
+            android:textColor="#FF1A1A2E"
+            android:backgroundTint="#FFFFFFFF" />
 
         <Button
             android:id="@+id/btn_home"
