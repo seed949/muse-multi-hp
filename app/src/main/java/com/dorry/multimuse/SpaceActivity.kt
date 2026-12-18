@@ -1214,7 +1214,6 @@ open class SpaceActivity : Activity() {
 
     private fun grantGeolocation(origin: String, callback: GeolocationPermissions.Callback) {
         val missing = listOf(
-            Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION,
         ).filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
