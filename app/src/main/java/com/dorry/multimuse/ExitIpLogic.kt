@@ -7,7 +7,7 @@ package com.dorry.multimuse
 object ExitIpLogic {
 
     private val IPV4 = Regex("""\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b""")
-    private val IPV6 = Regex("""\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}\b|\b[0-9a-fA-F]{1,4}::[0-9a-fA-F]{1,4}\b""")
+    private val IPV6 = Regex("""[0-9a-fA-F]{0,4}(?::[0-9a-fA-F]{0,4}){2,7}""")
 
     /** Ambil alamat IP pertama yang sah dari badan jawaban layanan echo. */
     fun extractIp(raw: String?): String? {
@@ -18,7 +18,8 @@ object ExitIpLogic {
         for (m in IPV4.findAll(body)) {
             if (m.groupValues.drop(1).all { it.toInt() in 0..255 }) return m.value
         }
-        return IPV6.find(body)?.value
+        return IPV6.findAll(body).map { it.value.trim(':') }
+            .firstOrNull { it.contains("::") || it.count { c -> c == ':' } >= 3 }
     }
 
     /** Pesan hasil tes proxy. IP tidak terdeteksi bukan kegagalan. */
