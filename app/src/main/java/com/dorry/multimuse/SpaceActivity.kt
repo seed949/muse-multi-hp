@@ -17,6 +17,8 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.os.Process
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.webkit.CookieManager
 import android.webkit.HttpAuthHandler
 import android.webkit.JavascriptInterface
@@ -41,6 +43,7 @@ import androidx.webkit.ProxyController
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import com.dorry.multimuse.data.LoginStatusStore
+import com.dorry.multimuse.data.SlotStateStore
 import com.dorry.multimuse.data.ProxyStore
 import com.dorry.multimuse.data.Space
 import com.dorry.multimuse.data.SpaceStore
@@ -92,7 +95,7 @@ import java.util.Locale
  */
 open class SpaceActivity : Activity() {
 
-    /** Slot proses ini (1–7). Di-override tiap subclass. */
+    /** Slot proses ini (1–10). Di-override tiap subclass. */
     protected open val slot: Int = 0
 
     private lateinit var webView: WebView
@@ -173,6 +176,15 @@ open class SpaceActivity : Activity() {
                 "'[aria-label*=\"unread\" i],[data-unread],.unread-badge,[class*=\"unread-badge\"]')" +
                 ".length}catch(e){return -1}})()"
 
+        /**
+         * Probe teks halaman v0.16 (kuota + panel tugas): ambil teks yang
+         * TERLIHAT saja, potong 20000 karakter. Parser di Kotlin yang
+         * memutuskan angka; tidak ada sinyal = belum terbaca.
+         */
+        private const val JS_TEXT_PROBE =
+            "(function(){try{return (document.body?document.body.innerText:'')" +
+                ".substring(0,20000)}catch(e){return ''}})()"
+
         /** Extra intent: URL web yang harus dimuat saat Space dibuka
          *  (v2 — tautan dari aplikasi lain via OpenLinkActivity).
          *  Hanya http/https yang diterima; yang lain diabaikan. */
@@ -223,6 +235,12 @@ open class SpaceActivity : Activity() {
         findViewById<Button>(R.id.btn_home).setOnClickListener { goHome() }
         findViewById<Button>(R.id.btn_paste_image).setOnClickListener {
             pasteClipboardImage()
+        }
+        findViewById<Button>(R.id.btn_switch_account).setOnClickListener {
+            showSwitchAccount()
+        }
+        findViewById<Button>(R.id.btn_fullscreen).setOnClickListener {
+            toggleFullscreen()
         }
         progressBar = findViewById(R.id.space_progress)
         webViewContainer = findViewById(R.id.webview_container)
@@ -404,6 +422,34 @@ open class SpaceActivity : Activity() {
              */
             override fun onReceivedTitle(view: WebView, title: String?) {
                 onPageTitleChanged(title)
+            }
+
+            /** Video HTML5 layar penuh v0.16. */
+            override fun onShowCustomView(
+                view: View,
+                callback: WebChromeClient.CustomViewCallback,
+            ) {
+                if (customView != null) { callback.onCustomViewHidden(); return }
+                customView = view
+                customViewCallback = callback
+                val box = findViewById<FrameLayout>(R.id.fullscreen_container)
+                box.addView(view)
+                box.visibility = View.VISIBLE
+                findViewById<View>(R.id.space_topbar).visibility = View.GONE
+                applyImmersive(true)
+            }
+
+            override fun onHideCustomView() {
+                val box = findViewById<FrameLayout>(R.id.fullscreen_container)
+                customView?.let { box.removeView(it) }
+                box.visibility = View.GONE
+                customView = null
+                customViewCallback?.onCustomViewHidden()
+                customViewCallback = null
+                if (!fullscreenOn) {
+                    findViewById<View>(R.id.space_topbar).visibility = View.VISIBLE
+                    applyImmersive(false)
+                }
             }
 
             // ---- Upload file ----
@@ -746,11 +792,83 @@ open class SpaceActivity : Activity() {
                 if (count < 0) return@evaluateJavascript
                 val increased = count > lastBadgeCount
                 lastBadgeCount = count
+                SlotStateStore.writeUnread(this, slot, count)
                 if (increased) maybeNotify()
             }
+            probeQuotaAndTasks()
         } catch (e: Exception) {
             // WebView sedang mati / tidak bisa dievaluasi — diam saja.
         }
+    }
+
+    /**
+     * Probe kuota + tugas v0.16 (baca-saja, di proses slot yang sudah
+     * login). Hasil ringkas ditulis untuk dashboard. Tidak terbaca =
+     * file lama dibiarkan / dashboard menulis "belum terbaca".
+     */
+    private fun probeQuotaAndTasks() {
+        try {
+            webView.evaluateJavascript(JS_TEXT_PROBE) { raw ->
+                val text = try {
+                    org.json.JSONArray("[$raw]").optString(0)
+                } catch (e: Exception) { "" }
+                if (text.isBlank()) return@evaluateJavascript
+                QuotaLogic.parse(text)?.let { SlotStateStore.writeQuota(this, slot, it) }
+                SlotStateStore.writeTasks(this, slot, TaskLogic.parse(text))
+            }
+        } catch (e: Exception) {
+            // WebView mati — diam saja, dashboard jujur "belum terbaca".
+        }
+    }
+
+    /** Ganti akun cepat v0.16: daftar akun + kuota terbaca. Manual. */
+    private fun showSwitchAccount() {
+        val spaces = SpaceStore.load(this)
+        val labels = spaces.map { sp ->
+            val q = SlotStateStore.readQuota(this, sp.slot)
+            val mark = if (sp.slot == slot) " (ini)" else ""
+            "${sp.name}$mark — ${QuotaLogic.label(q)}"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Ganti akun")
+            .setItems(labels) { _, which ->
+                val target = spaces[which]
+                if (target.slot != slot) {
+                    SpaceStore.markOpened(this, target.slot)
+                    startActivity(Shortcuts.spaceIntent(this, target))
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    // ---- Layar penuh v0.16 ----
+    private var fullscreenOn = false
+    private var customView: View? = null
+    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+
+    private fun toggleFullscreen() {
+        fullscreenOn = !fullscreenOn
+        findViewById<View>(R.id.space_topbar).visibility =
+            if (fullscreenOn) View.GONE else View.VISIBLE
+        applyImmersive(fullscreenOn)
+        if (fullscreenOn) {
+            Toast.makeText(this, "Layar penuh — tekan ⛶ lagi / Back untuk keluar",
+                Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun applyImmersive(on: Boolean) {
+        try {
+            val controller = window.insetsController ?: return
+            if (on) {
+                controller.hide(WindowInsets.Type.systemBars())
+                controller.systemBarsBehavior =
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            } else {
+                controller.show(WindowInsets.Type.systemBars())
+            }
+        } catch (e: Exception) { /* HP lama: bilah atas tetap disembunyikan */ }
     }
 
     /**
@@ -1080,7 +1198,11 @@ open class SpaceActivity : Activity() {
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (::webView.isInitialized && webView.canGoBack()) {
+        if (customView != null) {
+            webView.webChromeClient?.onHideCustomView()
+        } else if (fullscreenOn) {
+            toggleFullscreen()
+        } else if (::webView.isInitialized && webView.canGoBack()) {
             webView.goBack()
         } else {
             super.onBackPressed()
@@ -1114,4 +1236,16 @@ class SpaceActivity6 : SpaceActivity() {
 
 class SpaceActivity7 : SpaceActivity() {
     override val slot = 7
+}
+
+class SpaceActivity8 : SpaceActivity() {
+    override val slot = 8
+}
+
+class SpaceActivity9 : SpaceActivity() {
+    override val slot = 9
+}
+
+class SpaceActivity10 : SpaceActivity() {
+    override val slot = 10
 }
