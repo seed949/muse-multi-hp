@@ -289,12 +289,12 @@ class MainActivity : Activity() {
         val dock = findViewById<LinearLayout>(R.id.dock)
         dock.removeAllViews()
         val dark = DashboardPrefs.theme(this) == DashboardTheme.DARK
-        dock.background = GradientDrawable().apply {
+        dock.background = if (dark) GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(32).toFloat()
-            setColor(if (dark) 0xE62A2230.toInt() else 0xE6FFFFFF.toInt())
-            setStroke(dp(1), if (dark) 0x33FFFFFF else 0x1AE84A8A)
-        }
+            setColor(0xE62A2230.toInt())
+            setStroke(dp(1), 0x33FFFFFF)
+        } else Metallic.dock(dp(32).toFloat(), dp(1))
         // v0.15.1: ikon dock mengecil supaya semua muat selebar layar
         // (7 slot + Discord dulu meluber kepotong tepi).
         val iconDp = DockLogic.iconSizeDp(
@@ -331,10 +331,7 @@ class MainActivity : Activity() {
                 textSize = 20f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.WHITE)
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(space.color)
-                }
+                background = Metallic.iconOval(space.color)
                 contentDescription = "Buka ${space.name}"
                 setOnClickListener { openSpace(space) }
                 setOnLongClickListener { showSpaceMenu(space); true }
@@ -431,7 +428,7 @@ class MainActivity : Activity() {
         wallpaper.visibility = View.GONE
         scrim.visibility = View.GONE
         when (theme) {
-            DashboardTheme.PINK -> root.setBackgroundColor(0xFFFFF1F6.toInt())
+            DashboardTheme.PINK -> root.background = Metallic.background()
             DashboardTheme.LIGHT -> root.setBackgroundColor(0xFFF7F7F9.toInt())
             DashboardTheme.DARK -> root.setBackgroundColor(0xFF17131C.toInt())
             DashboardTheme.CUSTOM -> {
@@ -455,26 +452,31 @@ class MainActivity : Activity() {
         title.setTextColor(titleColor)
         subtitle.setTextColor(mutedColor)
         summaryText.setTextColor(titleColor)
-        summaryCard.background = GradientDrawable().apply {
+        summaryCard.background = if (dark) GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(22).toFloat()
             setColor(cardColor)
-        }
+        } else Metallic.card(dp(22).toFloat())
         findViewById<EditText>(R.id.search_box).apply {
-            background = GradientDrawable().apply {
+            background = if (dark) GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(16).toFloat()
                 setColor(cardColor)
-            }
+            } else Metallic.card(dp(16).toFloat())
             setTextColor(titleColor)
             setHintTextColor(mutedColor)
         }
+        adapter.metallicCards = !dark
         adapter.cardColor = cardColor
         adapter.titleColor = titleColor
         adapter.mutedColor = mutedColor
         adapter.notifyDataSetChanged()
-        // Tombol utama pink aksen, sisanya kartu lembut.
-        styleButton(R.id.btn_add_space, 0xFFE84A8A.toInt(), Color.WHITE)
+        // Tombol utama pink metalik, sisanya kartu lembut.
+        findViewById<Button>(R.id.btn_add_space).apply {
+            background = Metallic.primaryButton(dp(16).toFloat())
+            setTextColor(Color.WHITE)
+            elevation = dp(2).toFloat()
+        }
         styleButton(R.id.btn_diskusi, 0xFF5865F2.toInt(), Color.WHITE)
         listOf(
             R.id.btn_theme, R.id.btn_lock_settings, R.id.btn_backup,
