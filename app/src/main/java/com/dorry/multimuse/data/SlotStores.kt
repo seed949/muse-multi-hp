@@ -197,3 +197,38 @@ object AvatarStore {
         try { file(context, fileName).delete() } catch (e: Exception) { }
     }
 }
+
+/**
+ * Keadaan slot v0.16 (kuota, tugas, badge): proses slot menulis hasil
+ * probe baca-saja, dashboard membaca. Isinya hanya angka ringkas +
+ * waktu baca — tidak ada cookie, token, atau isi percakapan.
+ */
+object SlotStateStore {
+    fun writeQuota(context: Context, slot: Int, q: com.dorry.multimuse.QuotaInfo) =
+        SharedFiles.write(context, "quota_$slot.txt", com.dorry.multimuse.QuotaLogic.serialize(q))
+
+    fun readQuota(context: Context, slot: Int): com.dorry.multimuse.QuotaInfo? =
+        com.dorry.multimuse.QuotaLogic.deserialize(SharedFiles.read(context, "quota_$slot.txt"))
+
+    fun writeTasks(context: Context, slot: Int, t: com.dorry.multimuse.TaskCounts) =
+        SharedFiles.write(
+            context, "tasks_$slot.txt",
+            com.dorry.multimuse.TaskLogic.serialize(t, System.currentTimeMillis()),
+        )
+
+    fun readTasks(context: Context, slot: Int): com.dorry.multimuse.TaskCounts? =
+        com.dorry.multimuse.TaskLogic.deserialize(SharedFiles.read(context, "tasks_$slot.txt"))
+
+    fun writeUnread(context: Context, slot: Int, unread: Int) =
+        SharedFiles.write(context, "unread_$slot.txt", "$unread ${System.currentTimeMillis()}")
+
+    fun readUnread(context: Context, slot: Int): Int =
+        SharedFiles.read(context, "unread_$slot.txt")
+            ?.substringBefore(' ')?.trim()?.toIntOrNull() ?: 0
+
+    fun clear(context: Context, slot: Int) {
+        SharedFiles.delete(context, "quota_$slot.txt")
+        SharedFiles.delete(context, "tasks_$slot.txt")
+        SharedFiles.delete(context, "unread_$slot.txt")
+    }
+}
