@@ -10,6 +10,7 @@ import android.provider.MediaStore
 import android.util.Base64
 import com.dorry.multimuse.data.DownloadDirFile
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
@@ -21,9 +22,18 @@ import java.net.Proxy
 import java.net.URL
 
 /**
- * Unduhan rapi v0.15 (fitur 5): gambar masuk galeri (Pictures/MuseMulti),
- * video masuk Movies/MuseMulti, file lain Download/MuseMulti — atau
- * folder pilihan Seed sendiri (SAF) kalau diatur. Ada kemajuan + batal.
+ * Unduhan rapi v0.15 (fitur 5), diperbaiki v0.16.1:
+ * - Batal menutup stream + memutus koneksi aktif, jadi read() yang
+ *   memblokir langsung lepas dan bar bisa hilang saat itu juga.
+ * - Redirect diikuti manual (tautan bertanda tangan sering redirect;
+ *   HttpURLConnection tidak mengikuti http->https sendiri).
+ * - Satu percobaan ulang untuk kegagalan jaringan sementara (mis.
+ *   tersendat saat video sedang diputar), bukan untuk 4xx/Batal.
+ * - Blob besar diterima per potongan ke file sementara, bukan satu
+ *   base64 utuh di memori.
+ * - File setengah jadi dibersihkan di semua jalur tujuan.
+ * Gambar masuk galeri (Pictures/MuseMulti), video Movies/MuseMulti,
+ * file lain Download/MuseMulti — atau folder pilihan Seed (SAF).
  * Unduhan lewat proxy slot ini kalau proxy dipasang.
  */
 class SlotDownloader(private val context: Context) {
@@ -31,8 +41,18 @@ class SlotDownloader(private val context: Context) {
     @Volatile var cancelled = false
         private set
 
+    @Volatile private var activeConnection: HttpURLConnection? = null
+    @Volatile private var activeInput: InputStream? = null
+
+    /** Batal: tandai + lepas read() yang memblokir sekarang juga. */
     fun cancel() {
         cancelled = true
+        try { activeInput?.close() } catch (e: Exception) { /* sudah tertutup */ }
+        try { activeConnection?.disconnect() } catch (e: Exception) { /* sudah putus */ }
+    }
+
+    private fun throwIfCancelled() {
+        if (cancelled) throw DownloadException(DownloadFix.CANCELLED_MESSAGE)
     }
 
     /** Unduh http/https. onProgress(persen 0..100, -1 = tidak diketahui). */
@@ -45,7 +65,36 @@ class SlotDownloader(private val context: Context) {
         proxy: ProxyConf?,
         onProgress: (Int) -> Unit,
     ): String {
-        cancelled = false
+        if (DownloadFix.isStreamingUrl(url)) {
+            throw DownloadException(DownloadFix.streamingMessage())
+        }
+        var attempt = 0
+        while (true) {
+            throwIfCancelled()
+            try {
+                return downloadHttpOnce(url, userAgent, cookie, fileName, mimeType, proxy, onProgress)
+            } catch (e: DownloadException) {
+                if (!DownloadFix.shouldRetry(e.httpCode, cancelled, attempt)) throw e
+                attempt += 1
+            } catch (e: Exception) {
+                if (cancelled) throw DownloadException(DownloadFix.CANCELLED_MESSAGE)
+                if (!DownloadFix.shouldRetry(null, cancelled, attempt)) {
+                    throw DownloadException(DownloadFix.friendlyError(null))
+                }
+                attempt += 1
+            }
+        }
+    }
+
+    private fun downloadHttpOnce(
+        startUrl: String,
+        userAgent: String,
+        cookie: String?,
+        fileName: String,
+        mimeType: String?,
+        proxy: ProxyConf?,
+        onProgress: (Int) -> Unit,
+    ): String {
         val javaProxy = proxy?.let {
             Proxy(
                 if (it.scheme.startsWith("socks")) Proxy.Type.SOCKS else Proxy.Type.HTTP,
@@ -59,44 +108,136 @@ class SlotDownloader(private val context: Context) {
                     PasswordAuthentication(proxy.username, proxy.password.orEmpty().toCharArray())
             })
         }
-        val conn = if (javaProxy != null) {
-            URL(url).openConnection(javaProxy) as HttpURLConnection
-        } else {
-            URL(url).openConnection() as HttpURLConnection
-        }
-        conn.connectTimeout = 20_000
-        conn.readTimeout = 60_000
-        conn.setRequestProperty("User-Agent", userAgent)
-        if (!cookie.isNullOrEmpty()) conn.setRequestProperty("Cookie", cookie)
-        if (proxy != null && !proxy.scheme.startsWith("socks") && !proxy.username.isNullOrEmpty()) {
-            val cred = "${proxy.username}:${proxy.password.orEmpty()}"
-            val b64 = Base64.encodeToString(cred.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-            conn.setRequestProperty("Proxy-Authorization", "Basic $b64")
-        }
-        try {
-            val code = conn.responseCode
-            if (code !in 200..299) throw Exception("server menjawab $code")
-            val total = conn.contentLengthLong
-            val mime = DownloadLogic.mimeFor(fileName, mimeType ?: conn.contentType)
-            conn.inputStream.use { input ->
-                return saveStream(input, fileName, mime, total, onProgress)
+        var url = startUrl
+        var sendCookie = cookie
+        var redirects = 0
+        while (true) {
+            throwIfCancelled()
+            val conn = if (javaProxy != null) {
+                URL(url).openConnection(javaProxy) as HttpURLConnection
+            } else {
+                URL(url).openConnection() as HttpURLConnection
             }
-        } finally {
-            conn.disconnect()
+            activeConnection = conn
+            try {
+                conn.connectTimeout = 20_000
+                conn.readTimeout = 60_000
+                conn.instanceFollowRedirects = false
+                conn.setRequestProperty("User-Agent", userAgent)
+                conn.setRequestProperty("Accept", "*/*")
+                conn.setRequestProperty("Accept-Encoding", "identity")
+                if (!sendCookie.isNullOrEmpty()) conn.setRequestProperty("Cookie", sendCookie)
+                if (proxy != null && !proxy.scheme.startsWith("socks") && !proxy.username.isNullOrEmpty()) {
+                    val cred = "${proxy.username}:${proxy.password.orEmpty()}"
+                    val b64 = Base64.encodeToString(cred.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                    conn.setRequestProperty("Proxy-Authorization", "Basic $b64")
+                }
+                val code = conn.responseCode
+                throwIfCancelled()
+                if (DownloadFix.isRedirect(code)) {
+                    val location = conn.getHeaderField("Location")
+                    if (location.isNullOrBlank() || redirects >= 5) {
+                        throw DownloadException(DownloadFix.friendlyError(code), code)
+                    }
+                    val next = URL(URL(url), location).toString()
+                    if (!DownloadFix.keepCookie(url, next)) sendCookie = null
+                    url = next
+                    redirects += 1
+                    continue
+                }
+                if (code !in 200..299) {
+                    throw DownloadException(DownloadFix.friendlyError(code), code)
+                }
+                val total = conn.contentLengthLong
+                val mime = DownloadLogic.mimeFor(fileName, mimeType ?: conn.contentType)
+                val input = conn.inputStream
+                activeInput = input
+                input.use { return saveStream(it, fileName, mime, total, onProgress) }
+            } finally {
+                if (activeConnection === conn) activeConnection = null
+                activeInput = null
+                conn.disconnect()
+            }
         }
     }
 
-    /** Simpan data: URL / hasil blob: (base64 dari halaman). */
+    /** Simpan data: URL kecil (base64 utuh dari halaman). */
     fun saveBase64(
         base64: String,
         fileName: String,
         mimeType: String?,
         onProgress: (Int) -> Unit,
     ): String {
-        cancelled = false
+        throwIfCancelled()
         val bytes = Base64.decode(base64, Base64.DEFAULT)
         val mime = DownloadLogic.mimeFor(fileName, mimeType)
         return saveStream(bytes.inputStream(), fileName, mime, bytes.size.toLong(), onProgress)
+    }
+
+    // ---- Blob per potongan (v0.16.1) ----
+
+    private var blobTempFile: File? = null
+    private var blobOut: FileOutputStream? = null
+    private var blobDone = 0L
+    private var blobTotal = 0L
+
+    /** Mulai terima blob. False = sudah dibatalkan, halaman berhenti. */
+    fun beginBlob(totalBytes: Long): Boolean {
+        if (cancelled) return false
+        closeBlobTemp(delete = true)
+        val file = File.createTempFile("unduhan-blob-", ".tmp", context.cacheDir)
+        blobTempFile = file
+        blobOut = FileOutputStream(file)
+        blobDone = 0
+        blobTotal = totalBytes
+        return true
+    }
+
+    /** Terima satu potongan base64. False = batal, halaman berhenti kirim. */
+    fun blobChunk(base64: String, onProgress: (Int) -> Unit): Boolean {
+        if (cancelled) {
+            closeBlobTemp(delete = true)
+            return false
+        }
+        val out = blobOut ?: return false
+        val bytes = Base64.decode(base64, Base64.DEFAULT)
+        out.write(bytes)
+        blobDone += bytes.size
+        onProgress(DownloadFix.percentOf(blobDone, blobTotal))
+        return !cancelled
+    }
+
+    /** Semua potongan diterima: simpan file sementara ke tujuan rapi. */
+    fun finishBlob(fileName: String, mimeType: String?, onProgress: (Int) -> Unit): String {
+        throwIfCancelled()
+        val file = blobTempFile ?: throw DownloadException(DownloadFix.friendlyError(null))
+        try { blobOut?.flush() } catch (e: Exception) { /* ditutup di bawah */ }
+        try { blobOut?.close() } catch (e: Exception) { /* sudah tertutup */ }
+        blobOut = null
+        try {
+            val mime = DownloadLogic.mimeFor(fileName, mimeType)
+            FileInputStream(file).use { input ->
+                return saveStream(input, fileName, mime, file.length(), onProgress)
+            }
+        } finally {
+            closeBlobTemp(delete = true)
+        }
+    }
+
+    /** Buang blob setengah jadi (batal/gagal dari halaman). */
+    fun abortBlob() {
+        closeBlobTemp(delete = true)
+    }
+
+    private fun closeBlobTemp(delete: Boolean) {
+        try { blobOut?.close() } catch (e: Exception) { /* sudah tertutup */ }
+        blobOut = null
+        if (delete) {
+            try { blobTempFile?.delete() } catch (e: Exception) { /* abaikan */ }
+        }
+        blobTempFile = null
+        blobDone = 0
+        blobTotal = 0
     }
 
     private fun saveStream(
@@ -111,10 +252,17 @@ class SlotDownloader(private val context: Context) {
         val customDir = DownloadDirFile.read(context)
         if (customDir != null) {
             val uri = createInTree(customDir, safeName, mime)
-                ?: throw Exception("folder unduhan pilihan tidak bisa ditulis")
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                copyWithProgress(input, out, total, onProgress)
-            } ?: throw Exception("folder unduhan pilihan tidak bisa dibuka")
+                ?: throw DownloadException("folder unduhan pilihan tidak bisa ditulis")
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    copyWithProgress(input, out, total, onProgress)
+                } ?: throw DownloadException("folder unduhan pilihan tidak bisa dibuka")
+            } catch (e: Exception) {
+                // File setengah jadi dibersihkan, termasuk saat Batal.
+                try { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                catch (ignored: Exception) { /* abaikan */ }
+                throw e
+            }
             return "tersimpan di folder pilihanmu: $safeName"
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -130,11 +278,11 @@ class SlotDownloader(private val context: Context) {
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val uri = context.contentResolver.insert(collection, values)
-                ?: throw Exception("galeri menolak file ini")
+                ?: throw DownloadException("galeri menolak file ini")
             try {
                 context.contentResolver.openOutputStream(uri)?.use { out ->
                     copyWithProgress(input, out, total, onProgress)
-                } ?: throw Exception("tidak bisa menulis ke galeri")
+                } ?: throw DownloadException("tidak bisa menulis ke galeri")
             } catch (e: Exception) {
                 context.contentResolver.delete(uri, null, null)
                 throw e
@@ -158,7 +306,12 @@ class SlotDownloader(private val context: Context) {
         val dir = File(Environment.getExternalStoragePublicDirectory(dirType), "MuseMulti")
         dir.mkdirs()
         val file = File(dir, safeName)
-        FileOutputStream(file).use { out -> copyWithProgress(input, out, total, onProgress) }
+        try {
+            FileOutputStream(file).use { out -> copyWithProgress(input, out, total, onProgress) }
+        } catch (e: Exception) {
+            try { file.delete() } catch (ignored: Exception) { /* abaikan */ }
+            throw e
+        }
         return "tersimpan di ${file.absolutePath}"
     }
 
@@ -182,17 +335,24 @@ class SlotDownloader(private val context: Context) {
         var done = 0L
         var lastPercent = -2
         while (true) {
-            if (cancelled) throw Exception("unduhan dibatalkan")
-            val read = input.read(buffer)
+            if (cancelled) throw DownloadException(DownloadFix.CANCELLED_MESSAGE)
+            val read = try {
+                input.read(buffer)
+            } catch (e: Exception) {
+                // Batal menutup stream dari thread UI: read() lepas di sini.
+                if (cancelled) throw DownloadException(DownloadFix.CANCELLED_MESSAGE)
+                throw e
+            }
             if (read < 0) break
             out.write(buffer, 0, read)
             done += read
-            val percent = if (total > 0) ((done * 100) / total).toInt().coerceIn(0, 100) else -1
+            val percent = DownloadFix.percentOf(done, total)
             if (percent != lastPercent) {
                 lastPercent = percent
                 onProgress(percent)
             }
         }
+        if (cancelled) throw DownloadException(DownloadFix.CANCELLED_MESSAGE)
         out.flush()
         onProgress(100)
     }
