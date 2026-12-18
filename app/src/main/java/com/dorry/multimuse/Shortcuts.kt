@@ -6,41 +6,60 @@ import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
 import android.os.Build
+import com.dorry.multimuse.data.AvatarStore
 import com.dorry.multimuse.data.Space
 import com.dorry.multimuse.data.SpaceStore
 
 /**
- * Shortcut dinamis per Space (tekan lama ikon aplikasi → pilih Space).
- * Android membatasi jumlah shortcut dinamis per activity — biasanya 5
- * (ShortcutManager.maxShortcutCountPerActivity). Kalau Seed punya 7 Space,
- * yang dibuat hanya 5 pertama (slot 1–5, diurutkan berdasarkan rank);
- * Space 6–7 tetap bisa dibuka dari dashboard. Daftar tidak pernah
- * dipaksakan melebihi batas sistem: setDynamicShortcuts melempar
- * IllegalArgumentException kalau list-nya kepanjangan, dan kalau itu
- * terjadi SEMUA shortcut hilang — jadi potong dulu ke batas sistem.
- * Dipanggil setiap daftar Space berubah.
+ * Shortcut per Space: tekan lama ikon aplikasi (dinamis, maks 5 dari
+ * sistem) + ikon sendiri di layar utama (pinned, v0.15 fitur 4) dengan
+ * avatar gambar Space kalau ada. Urutan mengikuti urutan tampil dashboard.
  */
 object Shortcuts {
     fun refresh(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return
         try {
             val manager = context.getSystemService(ShortcutManager::class.java) ?: return
-            val spaces = SpaceStore.load(context).sortedBy { it.slot }
-            val shortcuts = spaces.map { space ->
+            val spaces = SpaceStore.load(context)
+            val shortcuts = spaces.mapIndexed { index, space ->
                 ShortcutInfo.Builder(context, "space_${space.slot}")
                     .setShortLabel(space.name)
                     .setLongLabel(space.name)
-                    .setIcon(Icon.createWithResource(context, R.mipmap.ic_launcher))
+                    .setIcon(iconFor(context, space))
                     .setIntent(spaceIntent(context, space))
-                    .setRank(space.slot)
+                    .setRank(index)
                     .build()
             }
-            // Hormati batas sistem (biasanya 5): Space 6–7 tidak dapat
-            // shortcut, tapi tetap dibuka dari dashboard.
             manager.dynamicShortcuts = shortcuts.take(manager.maxShortcutCountPerActivity)
         } catch (e: Exception) {
-            // Shortcut gagal dibuat (mis. launcher tidak mendukung) — aplikasi
-            // tetap jalan normal lewat dashboard.
+            // Launcher tidak mendukung — dashboard tetap jalan.
+        }
+    }
+
+    /** Minta sistem menaruh ikon Space ini di layar utama. True kalau permintaan terkirim. */
+    fun requestPinned(context: Context, space: Space): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        return try {
+            val manager = context.getSystemService(ShortcutManager::class.java) ?: return false
+            if (!manager.isRequestPinShortcutSupported) return false
+            val info = ShortcutInfo.Builder(context, "pinned_space_${space.slot}")
+                .setShortLabel(space.name)
+                .setLongLabel(space.name)
+                .setIcon(iconFor(context, space))
+                .setIntent(spaceIntent(context, space))
+                .build()
+            manager.requestPinShortcut(info, null)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun iconFor(context: Context, space: Space): Icon {
+        val bitmap = AvatarStore.load(context, space.avatarFile)
+        return if (bitmap != null) {
+            Icon.createWithBitmap(bitmap)
+        } else {
+            Icon.createWithResource(context, R.mipmap.ic_launcher)
         }
     }
 

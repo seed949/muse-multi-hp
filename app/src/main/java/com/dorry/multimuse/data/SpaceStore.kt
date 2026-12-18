@@ -76,6 +76,7 @@ object SpaceStore {
         homeUrl: String,
         color: Int? = null,
         icon: String? = null,
+        label: String = "",
     ): Space? {
         val spaces = load(context)
         if (spaces.size >= MAX_SPACES) return null
@@ -90,9 +91,11 @@ object SpaceStore {
             icon = icon?.takeIf { it.isNotEmpty() }
                 ?: (cleanName.firstOrNull()?.uppercaseChar()?.toString() ?: "M"),
             slot = slot,
+            label = label.trim(),
         )
+        // Urutan daftar = urutan tampil (v0.15 bisa digeser Seed);
+        // slot tetap menentukan proses + folder login, tidak ikut berubah.
         spaces.add(space)
-        spaces.sortBy { it.slot }
         save(context, spaces)
         return space
     }
@@ -126,6 +129,9 @@ object SpaceStore {
         killSpaceProcess(context, space.slot)
         wipeSpaceDataDir(context, space.slot)
         clearLastUrl(context, space.slot)
+        ProxyStore.clear(context, space.slot)
+        LoginStatusStore.clear(context, space.slot)
+        AvatarStore.delete(context, space.avatarFile)
         val spaces = load(context).filter { it.id != space.id }
         save(context, spaces)
     }
@@ -139,6 +145,12 @@ object SpaceStore {
         killSpaceProcess(context, space.slot)
         wipeSpaceDataDir(context, space.slot)
         clearLastUrl(context, space.slot)
+        LoginStatusStore.clear(context, space.slot)
+    }
+
+    /** Simpan urutan tampil baru (v0.15 geser urutan). Slot tidak berubah. */
+    fun saveOrder(context: Context, ordered: List<Space>) {
+        save(context, ordered)
     }
 
     /**

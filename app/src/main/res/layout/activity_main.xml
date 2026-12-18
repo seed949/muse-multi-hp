@@ -80,6 +80,18 @@
                 android:textColor="#FF241722" />
         </LinearLayout>
 
+        <EditText
+            android:id="@+id/search_box"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="12dp"
+            android:hint="Cari nama atau label slot…"
+            android:inputType="text"
+            android:singleLine="true"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:textSize="15sp" />
+
         <TextView
             android:id="@+id/empty_state"
             android:layout_width="match_parent"
@@ -158,6 +170,15 @@
                 android:layout_weight="1"
                 android:layout_marginStart="8dp"
                 android:text="Backup"
+                android:textAllCaps="false" />
+
+            <Button
+                android:id="@+id/btn_download_dir"
+                android:layout_width="0dp"
+                android:layout_height="46dp"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:text="Unduhan"
                 android:textAllCaps="false" />
 
             <Button

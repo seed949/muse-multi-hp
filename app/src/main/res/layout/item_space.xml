@@ -10,14 +10,27 @@
     android:background="#FFFFFFFF"
     android:gravity="center_vertical">
 
-    <TextView
-        android:id="@+id/space_icon"
+    <FrameLayout
         android:layout_width="56dp"
-        android:layout_height="56dp"
-        android:gravity="center"
-        android:textColor="#FFFFFFFF"
-        android:textSize="24sp"
-        android:textStyle="bold" />
+        android:layout_height="56dp">
+
+        <ImageView
+            android:id="@+id/space_avatar"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:scaleType="centerCrop"
+            android:visibility="gone"
+            android:contentDescription="@null" />
+
+        <TextView
+            android:id="@+id/space_icon"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:gravity="center"
+            android:textColor="#FFFFFFFF"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+    </FrameLayout>
 
     <LinearLayout
         android:layout_width="0dp"
@@ -50,6 +63,16 @@
             android:textSize="13sp"
             android:textColor="#FF7A6472" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/space_drag"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:padding="8dp"
+        android:text="≡"
+        android:textSize="22sp"
+        android:textColor="#FFC9A7B8"
+        android:contentDescription="Geser untuk mengubah urutan" />
 
     <TextView
         android:id="@+id/space_chevron"

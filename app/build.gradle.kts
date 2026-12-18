@@ -11,8 +11,8 @@ android {
         applicationId = "com.dorry.multimuse"
         minSdk = 28
         targetSdk = 35
-        versionCode = 22
-        versionName = "0.14.0-elegan"
+        versionCode = 23
+        versionName = "0.15.0-sembilan-fitur"
     }
 
     buildTypes {

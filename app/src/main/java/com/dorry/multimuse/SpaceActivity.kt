@@ -13,8 +13,11 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.os.Process
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.HttpAuthHandler
+import android.webkit.JavascriptInterface
 import android.webkit.DownloadListener
 import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
@@ -31,8 +34,16 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
+import com.dorry.multimuse.data.LoginStatusStore
+import com.dorry.multimuse.data.ProxyStore
 import com.dorry.multimuse.data.Space
 import com.dorry.multimuse.data.SpaceStore
+import com.dorry.multimuse.data.ThemeFile
+import java.util.concurrent.Executor
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -92,6 +103,24 @@ open class SpaceActivity : Activity() {
     /** URL terakhir yang dibuka di Space ini (dipulihkan saat buka ulang). */
     private var lastUrl: String = ""
 
+    /** URL Muse terakhir sebelum kepencet link luar (fitur 6). */
+    private var lastMuseUrl: String = ""
+
+    /** Proxy slot ini (fitur 1), dibaca dari file terenkripsi. */
+    private var slotProxy: ProxyConf? = null
+    private var appliedProxyKey: String = ""
+
+    /** Unduhan berjalan (fitur 5) + bar kemajuannya. */
+    private var downloader: SlotDownloader? = null
+    private lateinit var downloadBar: View
+    private lateinit var downloadText: TextView
+    private lateinit var downloadProgress: ProgressBar
+    private lateinit var returnButton: Button
+
+    /** Tidur hemat RAM (fitur 8): matikan proses setelah lama di latar. */
+    private val sleepHandler = Handler(Looper.getMainLooper())
+    private val sleepRunnable = Runnable { sleepNow() }
+
     // --- File chooser (upload) ---
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var cameraPhotoUri: Uri? = null
@@ -126,6 +155,9 @@ open class SpaceActivity : Activity() {
 
         /** Jeda cek berkala indikator di DOM (60 detik — ringan, bukan polling server). */
         private const val NOTIF_CHECK_INTERVAL_MS = 60_000L
+
+        /** Slot di latar lebih lama dari ini ditidurkan (proses dimatikan). */
+        private const val SLEEP_AFTER_MS = 5 * 60_000L
 
         /**
          * Probe DOM generik: hitung elemen yang MENYERUPAI indikator belum
@@ -185,6 +217,15 @@ open class SpaceActivity : Activity() {
         crashView = findViewById(R.id.crash_view)
         crashMessage = findViewById(R.id.crash_message)
         findViewById<Button>(R.id.btn_reload).setOnClickListener { recreateWebView() }
+        downloadBar = findViewById(R.id.download_bar)
+        downloadText = findViewById(R.id.download_text)
+        downloadProgress = findViewById(R.id.download_progress)
+        returnButton = findViewById(R.id.btn_return_muse)
+        returnButton.setOnClickListener { returnToMuse() }
+        findViewById<Button>(R.id.btn_download_cancel).setOnClickListener {
+            downloader?.cancel()
+        }
+        slotProxy = ProxyStore.load(this, slot)
 
         // Pulihkan halaman terakhir Space ini (kalau proses Space mati karena
         // RAM, buka ulang kembali ke halaman itu); kalau belum ada, home URL.
@@ -194,7 +235,8 @@ open class SpaceActivity : Activity() {
         lastUrl = openUrl ?: (SpaceStore.loadLastUrl(this, slot) ?: space.homeUrl)
         if (openUrl != null) SpaceStore.saveLastUrl(this, slot, openUrl)
         webView = createWebView()
-        webView.loadUrl(lastUrl)
+        // Proxy dipasang SEBELUM halaman pertama dimuat (proses slot ini saja).
+        applyProxyThen { webView.loadUrl(lastUrl) }
         // Notifikasi per Space (v2): mulai cek berkala indikator di DOM.
         // Berhenti di onDestroy; tidak ada service yang jalan terus.
         notifHandler.postDelayed(notifChecker, NOTIF_CHECK_INTERVAL_MS)
@@ -224,6 +266,14 @@ open class SpaceActivity : Activity() {
     override fun onResume() {
         super.onResume()
         isForeground = true
+        sleepHandler.removeCallbacks(sleepRunnable)
+        // Proxy/tema bisa diganti dari dashboard selagi slot ini hidup.
+        val freshProxy = ProxyStore.load(this, slot)
+        if (ProxyLogic.serializeOrEmpty(freshProxy) != appliedProxyKey && ::webView.isInitialized) {
+            slotProxy = freshProxy
+            applyProxyThen { webView.reload() }
+        }
+        if (::webView.isInitialized) applyThemeSync(webView)
         // Kembali dari background / layar kunci lain: kalau sesi kunci sudah
         // kedaluwarsa (tidak dipakai 3 menit), kunci lagi.
         if (isFinishing) return
@@ -232,6 +282,9 @@ open class SpaceActivity : Activity() {
 
     override fun onPause() {
         isForeground = false
+        // Fitur 8: jadwalkan tidur hemat RAM kalau lama tidak dibuka lagi.
+        sleepHandler.removeCallbacks(sleepRunnable)
+        sleepHandler.postDelayed(sleepRunnable, SLEEP_AFTER_MS)
         // Space ditinggalkan — perbarui "terakhir dipakai" supaya sesi kunci
         // tidak kedaluwarsa di tengah pemakaian.
         LockStore.touchSession(this)
@@ -276,9 +329,29 @@ open class SpaceActivity : Activity() {
     private fun setupWebView(wv: WebView) {
         wv.settings.javaScriptEnabled = true
         wv.settings.domStorageEnabled = true
+        applyThemeSync(wv)
+        // Jembatan unduhan blob: halaman menyerahkan isi file sebagai base64.
+        wv.addJavascriptInterface(DownloadBridge(), "SeedDownload")
         wv.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
                 progressBar.visibility = View.GONE
+                updateLoginStatus()
+                updateReturnButton(url)
+            }
+
+            /** Proxy berpassword minta login — jawab dari simpanan terenkripsi slot ini. */
+            override fun onReceivedHttpAuthRequest(
+                view: WebView,
+                handler: HttpAuthHandler,
+                host: String,
+                realm: String,
+            ) {
+                val proxy = slotProxy
+                if (proxy != null && host == proxy.host && !proxy.username.isNullOrEmpty()) {
+                    handler.proceed(proxy.username, proxy.password.orEmpty())
+                } else {
+                    handler.cancel()
+                }
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
@@ -287,6 +360,8 @@ open class SpaceActivity : Activity() {
                 if (!url.isNullOrBlank()) {
                     lastUrl = url
                     SpaceStore.saveLastUrl(this@SpaceActivity, slot, url)
+                    if (isMuseHost(url)) lastMuseUrl = url
+                    updateReturnButton(url)
                 }
             }
 
@@ -433,10 +508,129 @@ open class SpaceActivity : Activity() {
     private fun goHome() {
         lastUrl = space.homeUrl
         SpaceStore.saveLastUrl(this, slot, space.homeUrl)
+        returnButton.visibility = View.GONE
         if (crashView.visibility == View.VISIBLE) {
             recreateWebView()
         } else {
             webView.loadUrl(space.homeUrl)
+        }
+    }
+
+    // ================= v0.15: proxy, tema, status login, balik, tidur =================
+
+    /** Pasang proxy slot ini di proses ini, lalu jalankan [then]. */
+    private fun applyProxyThen(then: () -> Unit) {
+        appliedProxyKey = ProxyLogic.serializeOrEmpty(slotProxy)
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            if (slotProxy != null) {
+                Toast.makeText(
+                    this,
+                    "WebView HP ini tidak mendukung proxy per slot",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+            then()
+            return
+        }
+        val executor = Executor { r -> runOnUiThread(r) }
+        val proxy = slotProxy
+        if (proxy == null) {
+            ProxyController.getInstance().clearProxyOverride(executor, Runnable { then() })
+        } else {
+            val config = ProxyConfig.Builder()
+                .addProxyRule(ProxyLogic.ruleUrl(proxy))
+                .addBypassRule("localhost")
+                .build()
+            ProxyController.getInstance().setProxyOverride(config, executor, Runnable { then() })
+        }
+    }
+
+    /** Tema Gelap dashboard membuat halaman Muse ikut gelap (fitur 7). */
+    private fun applyThemeSync(wv: WebView) {
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(
+                    wv.settings,
+                    ThemeSync.isDark(ThemeFile.read(this)),
+                )
+            }
+        } catch (e: Exception) {
+            // WebView lama — halaman tetap seperti biasa.
+        }
+    }
+
+    /**
+     * Status login (fitur 2): hanya memeriksa ADA/TIDAKNYA nama cookie
+     * sesi di proses slot ini. Nilai cookie tidak dibaca, tidak disimpan,
+     * tidak dikirim. Dashboard membaca tanda hasilnya.
+     */
+    private fun updateLoginStatus() {
+        try {
+            val header = CookieManager.getInstance().getCookie("https://muse.ai")
+            LoginStatusStore.write(this, slot, LoginStatus.fromCookieHeader(header))
+        } catch (e: Exception) {
+            // Diam saja — status lama tetap tampil di dashboard.
+        }
+    }
+
+    private fun isMuseHost(url: String): Boolean {
+        return try {
+            val host = Uri.parse(url).host?.lowercase(Locale.ROOT) ?: return false
+            host == "muse.ai" || host.endsWith(".muse.ai")
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Tombol melayang "Balik ke Muse" hanya saat di situs luar (fitur 6). */
+    private fun updateReturnButton(url: String?) {
+        if (!::returnButton.isInitialized) return
+        val outside = !url.isNullOrBlank() && !isMuseHost(url) &&
+            (url.startsWith("http://") || url.startsWith("https://"))
+        returnButton.visibility = if (outside) View.VISIBLE else View.GONE
+    }
+
+    private fun returnToMuse() {
+        val target = lastMuseUrl.ifEmpty { space.homeUrl }
+        lastUrl = target
+        SpaceStore.saveLastUrl(this, slot, target)
+        returnButton.visibility = View.GONE
+        if (crashView.visibility == View.VISIBLE) recreateWebView() else webView.loadUrl(target)
+    }
+
+    /**
+     * Tidur hemat RAM (fitur 8): slot lama di latar -> flush cookie lalu
+     * matikan proses slot ini. Login tetap (cookie di folder slot),
+     * halaman terakhir dipulihkan saat dibuka lagi. Unduhan berjalan
+     * menunda tidur. Notifikasi lokal slot ini berhenti sampai dibuka lagi.
+     */
+    private fun sleepNow() {
+        if (isForeground || isFinishing) return
+        if (downloader != null) {
+            sleepHandler.postDelayed(sleepRunnable, SLEEP_AFTER_MS)
+            return
+        }
+        try {
+            CookieManager.getInstance().flush()
+            if (::webView.isInitialized) webView.onPause()
+        } catch (e: Exception) {
+            // Tetap tidur — cookie WebView tersimpan berkala oleh Chromium.
+        }
+        Process.killProcess(Process.myPid())
+    }
+
+    /** Terima file blob: dari halaman sebagai base64 (fitur 5). */
+    inner class DownloadBridge {
+        @JavascriptInterface
+        fun saveBase64(fileName: String, mimeType: String, base64: String) {
+            runOnUiThread { startBase64Download(fileName, mimeType, base64) }
+        }
+
+        @JavascriptInterface
+        fun failed(message: String) {
+            runOnUiThread {
+                Toast.makeText(this@SpaceActivity, "Unduhan gagal: $message", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -593,23 +787,111 @@ open class SpaceActivity : Activity() {
     // ================= Download =================
 
     private fun startDownload(url: String, userAgent: String, contentDisposition: String, mimeType: String) {
-        try {
-            val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
-            val request = DownloadManager.Request(Uri.parse(url)).apply {
-                setMimeType(mimeType)
-                addRequestHeader("User-Agent", userAgent)
-                CookieManager.getInstance().getCookie(url)?.let { addRequestHeader("Cookie", it) }
-                setTitle(fileName)
-                setDescription("Mengunduh dari ${space.name}")
-                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+        val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+        when {
+            url.startsWith("blob:") -> {
+                // Minta halaman membaca blob-nya sendiri lalu menyerahkan
+                // isinya ke jembatan SeedDownload sebagai base64.
+                val js = "(function(){fetch(" + org.json.JSONObject.quote(url) + ")" +
+                    ".then(function(r){return r.blob()})" +
+                    ".then(function(b){var fr=new FileReader();" +
+                    "fr.onload=function(){var s=String(fr.result);" +
+                    "SeedDownload.saveBase64(" + org.json.JSONObject.quote(fileName) + "," +
+                    org.json.JSONObject.quote(mimeType) + ",s.substring(s.indexOf(',')+1))};" +
+                    "fr.readAsDataURL(b)})" +
+                    ".catch(function(e){SeedDownload.failed(String(e))})})()"
+                webView.evaluateJavascript(js, null)
+                showDownloadBar(fileName, -1)
             }
-            val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
-            dm.enqueue(request)
-            Toast.makeText(this, "Mengunduh $fileName", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Download gagal dimulai", Toast.LENGTH_SHORT).show()
+            url.startsWith("data:") -> {
+                val comma = url.indexOf(',')
+                if (comma < 0) {
+                    Toast.makeText(this, "Unduhan gagal dimulai", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                val header = url.substring(0, comma)
+                val data = url.substring(comma + 1)
+                val base64 = if (header.contains("base64")) {
+                    data
+                } else {
+                    android.util.Base64.encodeToString(
+                        Uri.decode(data).toByteArray(Charsets.UTF_8),
+                        android.util.Base64.NO_WRAP,
+                    )
+                }
+                startBase64Download(fileName, mimeType, base64)
+            }
+            else -> {
+                val cookie = try {
+                    CookieManager.getInstance().getCookie(url)
+                } catch (e: Exception) {
+                    null
+                }
+                val dl = SlotDownloader(this)
+                downloader = dl
+                showDownloadBar(fileName, -1)
+                Thread {
+                    try {
+                        val result = dl.downloadHttp(
+                            url, userAgent, cookie, fileName, mimeType, slotProxy,
+                        ) { percent -> runOnUiThread { showDownloadBar(fileName, percent) } }
+                        runOnUiThread {
+                            hideDownloadBar()
+                            Toast.makeText(this, "Selesai — $result", Toast.LENGTH_LONG).show()
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            hideDownloadBar()
+                            Toast.makeText(
+                                this, "Unduhan gagal: ${e.message}", Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    } finally {
+                        if (downloader === dl) downloader = null
+                    }
+                }.start()
+            }
         }
+    }
+
+    private fun startBase64Download(fileName: String, mimeType: String, base64: String) {
+        val dl = SlotDownloader(this)
+        downloader = dl
+        showDownloadBar(fileName, -1)
+        Thread {
+            try {
+                val result = dl.saveBase64(base64, fileName, mimeType) { percent ->
+                    runOnUiThread { showDownloadBar(fileName, percent) }
+                }
+                runOnUiThread {
+                    hideDownloadBar()
+                    Toast.makeText(this, "Selesai — $result", Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    hideDownloadBar()
+                    Toast.makeText(this, "Unduhan gagal: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                if (downloader === dl) downloader = null
+            }
+        }.start()
+    }
+
+    private fun showDownloadBar(fileName: String, percent: Int) {
+        if (!::downloadBar.isInitialized) return
+        downloadBar.visibility = View.VISIBLE
+        downloadText.text = if (percent in 0..100) {
+            "Mengunduh $fileName — $percent%"
+        } else {
+            "Mengunduh $fileName…"
+        }
+        downloadProgress.isIndeterminate = percent !in 0..100
+        if (percent in 0..100) downloadProgress.progress = percent
+    }
+
+    private fun hideDownloadBar() {
+        if (::downloadBar.isInitialized) downloadBar.visibility = View.GONE
     }
 
     // ================= Izin website =================
@@ -699,6 +981,7 @@ open class SpaceActivity : Activity() {
     }
 
     override fun onDestroy() {
+        sleepHandler.removeCallbacks(sleepRunnable)
         // Berhenti cek berkala notifikasi — tidak ada yang jalan setelah Space mati.
         notifHandler.removeCallbacks(notifChecker)
         // Jangan gantung callback kalau activity mati.

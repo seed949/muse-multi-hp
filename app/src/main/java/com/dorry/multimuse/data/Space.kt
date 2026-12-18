@@ -14,6 +14,10 @@ data class Space(
     val color: Int,
     val icon: String,
     val slot: Int,
+    /** Label bebas untuk pencarian (v0.15), mis. "kerja" / "cadangan". */
+    val label: String = "",
+    /** Nama file avatar gambar di filesDir/avatars (v0.15), kosong = ikon huruf. */
+    val avatarFile: String = "",
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -22,6 +26,8 @@ data class Space(
         put("color", color)
         put("icon", icon)
         put("slot", slot)
+        put("label", label)
+        put("avatarFile", avatarFile)
     }
 
     companion object {
@@ -32,6 +38,8 @@ data class Space(
             color = o.optInt("color", 0xFF0E9F8A.toInt()),
             icon = o.optString("icon", "M"),
             slot = o.optInt("slot", 0),
+            label = o.optString("label", ""),
+            avatarFile = o.optString("avatarFile", ""),
         )
     }
 }

@@ -26,8 +26,8 @@ EXPECTED_CERT_SHA256 = (
     "3C:20:CD:F8:AC:41:93:65:58:3E:D5:14:61:5B:36:CD:EB:A1:A4:E1:"
     "03:20:74:2E:4D:B5:6A:C7:9A:30:9D:DA"
 )
-EXPECTED_VERSION_CODE = 22
-EXPECTED_VERSION_NAME = "0.14.0-elegan"
+EXPECTED_VERSION_CODE = 23
+EXPECTED_VERSION_NAME = "0.15.0-sembilan-fitur"
 EXPECTED_APP_ID = "com.dorry.multimuse"
 
 results = []
@@ -457,6 +457,32 @@ def main():
     check("v0.14: terakhir dibuka dicatat per slot (bukan klaim login)",
           "fun markOpened" in store and "fun lastOpened" in store
           and "last_opened_$slot" in store)
+
+    # ---------- fitur v0.15: 9 fitur, tanpa auto-approve ----------
+    all_kt = "\n".join(f.read_text() for f in kt_files(repo))
+    check("v0.15: proxy per slot terenkripsi Keystore + tes proxy",
+          "ProxyStore" in all_kt and "AndroidKeyStore" in all_kt
+          and "ProxyTester" in all_kt and "setProxyOverride" in all_kt)
+    check("v0.15: status login hanya nama cookie, tanpa nilai",
+          "SESSION_COOKIE" in all_kt and "LoginStatusStore" in all_kt)
+    check("v0.15: cari label + geser urutan",
+          "SpaceSearch" in all_kt and "ItemTouchHelper" in all_kt and "saveOrder" in all_kt)
+    check("v0.15: avatar gambar + ikon layar utama",
+          "AvatarStore" in all_kt and "requestPinShortcut" in all_kt)
+    check("v0.15: unduhan galeri/video/folder pilihan + kemajuan",
+          "SlotDownloader" in all_kt and "Pictures/MuseMulti" in all_kt
+          and "download_progress" in (src_main / "res/layout/activity_space.xml").read_text())
+    check("v0.15: tombol melayang balik ke Muse",
+          "btn_return_muse" in all_kt and "returnToMuse" in all_kt)
+    check("v0.15: tema gelap nyambung ke halaman",
+          "setAlgorithmicDarkeningAllowed" in all_kt and "ThemeFile" in all_kt)
+    check("v0.15: slot tidur hemat RAM setelah di latar",
+          "SLEEP_AFTER_MS" in all_kt and "sleepNow" in all_kt)
+    check("v0.15: backup v2 label+urutan, proxy hanya pilihan Seed",
+          "BACKUP_VERSION = 2" in all_kt and "includeProxy" in all_kt)
+    check("v0.15: TANPA auto-approve / pindah akun otomatis",
+          "autoApprove" not in all_kt and "auto_approve" not in all_kt
+          and "AutoApprove" not in all_kt)
 
     failed = [r for r in results if not r[1]]
     print(f"\n{len(results) - len(failed)}/{len(results)} cek lolos"

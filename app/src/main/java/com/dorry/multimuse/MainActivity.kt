@@ -29,11 +29,17 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.dorry.multimuse.data.AvatarStore
+import com.dorry.multimuse.data.DownloadDirFile
+import com.dorry.multimuse.data.LoginStatusStore
+import com.dorry.multimuse.data.ProxyStore
 import com.dorry.multimuse.data.Space
 import com.dorry.multimuse.data.SpaceBackup
 import com.dorry.multimuse.data.SpaceStore
+import com.dorry.multimuse.data.ThemeFile
 
 /**
  * Dashboard — daftar Space. TIDAK PERNAH membuat WebView.
@@ -55,7 +61,14 @@ class MainActivity : Activity() {
         private const val REQ_OPEN_BACKUP = 2002
         private const val REQ_NOTIFICATIONS = 2003
         private const val REQ_WALLPAPER = 2004
+        private const val REQ_AVATAR = 2005
+        private const val REQ_DOWNLOAD_DIR = 2006
     }
+
+    /** Kata pencarian dashboard (v0.15). */
+    private var searchQuery: String = ""
+    /** Space yang sedang dipilihkan avatar gambar. */
+    private var pendingAvatarSpace: Space? = null
 
     private lateinit var adapter: SpaceAdapter
     private var spaces: MutableList<Space> = mutableListOf()
@@ -99,6 +112,9 @@ class MainActivity : Activity() {
         // browser bila tidak) — TANPA token bot di APK.
         findViewById<Button>(R.id.btn_diskusi).setOnClickListener { openDiscord() }
         findViewById<Button>(R.id.btn_theme).setOnClickListener { showThemeDialog() }
+        findViewById<Button>(R.id.btn_download_dir).setOnClickListener { showDownloadDirDialog() }
+        setupSearch(recycler)
+        setupDragReorder(recycler)
         refreshEmptyState()
         Shortcuts.refresh(this)
         maybeAskNotificationPermission()
@@ -136,6 +152,8 @@ class MainActivity : Activity() {
         when (requestCode) {
             REQ_CREATE_BACKUP -> writeBackupFile(uri)
             REQ_OPEN_BACKUP -> readBackupFile(uri)
+            REQ_AVATAR -> applyAvatar(uri)
+            REQ_DOWNLOAD_DIR -> applyDownloadDir(uri)
         }
     }
 
@@ -154,10 +172,14 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun filteredSpaces(): List<Space> =
+        spaces.filter { SpaceSearch.matches(it.name, it.label, searchQuery) }
+
     private fun reload() {
         spaces = SpaceStore.load(this)
         adapter.lastOpened = { space -> SpaceStore.lastOpened(this, space.slot) }
-        adapter.update(spaces)
+        adapter.loginState = { space -> LoginStatusStore.read(this, space.slot) }
+        adapter.update(filteredSpaces())
         refreshEmptyState()
         refreshSummary()
         buildDock()
@@ -253,6 +275,27 @@ class MainActivity : Activity() {
             setStroke(dp(1), if (dark) 0x33FFFFFF else 0x1AE84A8A)
         }
         spaces.forEach { space ->
+            val avatarBitmap = AvatarStore.load(this, space.avatarFile)
+            if (avatarBitmap != null) {
+                val img = ImageView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply {
+                        marginEnd = dp(6)
+                    }
+                    setImageBitmap(avatarBitmap)
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    outlineProvider = object : android.view.ViewOutlineProvider() {
+                        override fun getOutline(view: View, outline: android.graphics.Outline) {
+                            outline.setOval(0, 0, view.width, view.height)
+                        }
+                    }
+                    clipToOutline = true
+                    contentDescription = "Buka ${space.name}"
+                    setOnClickListener { openSpace(space) }
+                    setOnLongClickListener { showSpaceMenu(space); true }
+                }
+                dock.addView(img)
+                return@forEach
+            }
             val btn = TextView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply {
                     marginEnd = dp(6)
@@ -343,6 +386,8 @@ class MainActivity : Activity() {
      *  wallpaper gambar sendiri diberi lapisan terang lembut. */
     private fun applyTheme() {
         val theme = DashboardPrefs.theme(this)
+        // Fitur 7: proses slot membaca tema dari file bersama.
+        ThemeFile.write(this, theme.name)
         val root = findViewById<FrameLayout>(R.id.root)
         val wallpaper = findViewById<ImageView>(R.id.wallpaper)
         val scrim = findViewById<View>(R.id.wallpaper_scrim)
@@ -383,6 +428,15 @@ class MainActivity : Activity() {
             cornerRadius = dp(22).toFloat()
             setColor(cardColor)
         }
+        findViewById<EditText>(R.id.search_box).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(16).toFloat()
+                setColor(cardColor)
+            }
+            setTextColor(titleColor)
+            setHintTextColor(mutedColor)
+        }
         adapter.cardColor = cardColor
         adapter.titleColor = titleColor
         adapter.mutedColor = mutedColor
@@ -390,7 +444,10 @@ class MainActivity : Activity() {
         // Tombol utama pink aksen, sisanya kartu lembut.
         styleButton(R.id.btn_add_space, 0xFFE84A8A.toInt(), Color.WHITE)
         styleButton(R.id.btn_diskusi, 0xFF5865F2.toInt(), Color.WHITE)
-        listOf(R.id.btn_theme, R.id.btn_lock_settings, R.id.btn_backup, R.id.btn_restore)
+        listOf(
+            R.id.btn_theme, R.id.btn_lock_settings, R.id.btn_backup,
+            R.id.btn_restore, R.id.btn_download_dir,
+        )
             .forEach { styleButton(it, cardColor, titleColor) }
     }
 
@@ -496,6 +553,7 @@ class MainActivity : Activity() {
         val view = LayoutInflater.from(this).inflate(R.layout.dialog_space, null)
         val nameInput = view.findViewById<EditText>(R.id.input_name)
         val urlInput = view.findViewById<EditText>(R.id.input_url)
+        val labelInput = view.findViewById<EditText>(R.id.input_label)
         val nextSlot = SpaceStore.firstFreeSlot(spaces)
         nameInput.setText("Space $nextSlot")
         urlInput.setText(SpaceStore.DEFAULT_HOME_URL)
@@ -507,7 +565,7 @@ class MainActivity : Activity() {
             .setPositiveButton("Buat") { _, _ ->
                 val created = SpaceStore.create(
                     this, nameInput.text.toString(), urlInput.text.toString(),
-                    state.color, state.icon,
+                    state.color, state.icon, labelInput.text.toString(),
                 )
                 if (created == null) {
                     Toast.makeText(
@@ -523,17 +581,255 @@ class MainActivity : Activity() {
     }
 
     private fun showSpaceMenu(space: Space) {
+        val proxy = ProxyStore.load(this, space.slot)
+        val proxyLabel = if (proxy == null) {
+            "Proxy slot ini: tidak ada"
+        } else {
+            "Proxy slot ini: ${ProxyLogic.masked(proxy)}"
+        }
         AlertDialog.Builder(this)
             .setTitle(space.name)
-            .setItems(arrayOf("Buka", "Ganti nama / URL", "Reset data login", "Hapus")) { _, which ->
+            .setItems(
+                arrayOf(
+                    "Buka",
+                    "Ganti nama / label / URL",
+                    proxyLabel,
+                    "Avatar gambar…",
+                    "Buat ikon di layar utama",
+                    "Pindah ke atas",
+                    "Pindah ke bawah",
+                    "Reset data login",
+                    "Hapus",
+                ),
+            ) { _, which ->
                 when (which) {
                     0 -> openSpace(space)
                     1 -> showEditDialog(space)
-                    2 -> showResetConfirm(space)
-                    3 -> showDeleteConfirm(space)
+                    2 -> showProxyDialog(space)
+                    3 -> launchAvatarPicker(space)
+                    4 -> {
+                        val ok = Shortcuts.requestPinned(this, space)
+                        Toast.makeText(
+                            this,
+                            if (ok) "Ikuti petunjuk di layar untuk menaruh ikon ${space.name}"
+                            else "Launcher HP ini tidak mendukung ikon pintas",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                    5 -> moveSpace(space, -1)
+                    6 -> moveSpace(space, 1)
+                    7 -> showResetConfirm(space)
+                    8 -> showDeleteConfirm(space)
                 }
             }
             .show()
+    }
+
+    // ================= v0.15: cari, urutan, proxy, avatar, folder unduhan =================
+
+    private fun setupSearch(recycler: RecyclerView) {
+        val box = findViewById<EditText>(R.id.search_box)
+        box.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                searchQuery = s?.toString().orEmpty()
+                adapter.update(filteredSpaces())
+            }
+        })
+    }
+
+    /** Geser urutan pakai pegangan ≡ di kartu (hanya saat tidak mencari). */
+    private fun setupDragReorder(recycler: RecyclerView) {
+        val helper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+            ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0,
+        ) {
+            override fun onMove(
+                rv: RecyclerView,
+                vh: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder,
+            ): Boolean {
+                if (searchQuery.isNotBlank()) return false
+                val from = vh.bindingAdapterPosition
+                val to = target.bindingAdapterPosition
+                if (from < 0 || to < 0) return false
+                spaces = Reorder.move(spaces, from, to).toMutableList()
+                adapter.moveItem(from, to, filteredSpaces())
+                return true
+            }
+
+            override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {}
+
+            override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
+                super.clearView(rv, vh)
+                SpaceStore.saveOrder(this@MainActivity, spaces)
+                buildDock()
+                Shortcuts.refresh(this@MainActivity)
+            }
+        })
+        helper.attachToRecyclerView(recycler)
+        adapter.onDragStart = { holder -> helper.startDrag(holder) }
+    }
+
+    private fun moveSpace(space: Space, delta: Int) {
+        val idx = spaces.indexOfFirst { it.id == space.id }
+        if (idx < 0) return
+        val target = idx + delta
+        if (target !in spaces.indices) {
+            Toast.makeText(this, "Sudah di ujung", Toast.LENGTH_SHORT).show()
+            return
+        }
+        spaces = Reorder.move(spaces, idx, target).toMutableList()
+        SpaceStore.saveOrder(this, spaces)
+        reload()
+    }
+
+    private fun showProxyDialog(space: Space) {
+        val current = ProxyStore.load(this, space.slot)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(16), dp(24), dp(8))
+        }
+        val info = TextView(this).apply {
+            text = "Proxy hanya untuk slot ${space.name}. Kosongkan untuk tanpa proxy.\n" +
+                "Contoh: 127.0.0.1:7890 atau socks5://user:pass@host:1080\n" +
+                "Sandi proxy tersimpan terenkripsi di HP ini."
+            textSize = 13f
+        }
+        val input = EditText(this).apply {
+            hint = "host:port"
+            inputType = InputType.TYPE_TEXT_VARIATION_URI
+            // Sandi tidak ditampilkan polos; biarkan apa adanya = tetap pakai yang lama.
+            if (current != null) setText(ProxyLogic.masked(current))
+        }
+        val status = TextView(this).apply { textSize = 13f }
+        container.addView(info)
+        container.addView(input)
+        container.addView(status)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Proxy ${space.name}")
+            .setView(container)
+            .setPositiveButton("Simpan") { _, _ ->
+                val raw = input.text.toString().trim()
+                if (current != null && raw == ProxyLogic.masked(current)) {
+                    Toast.makeText(this, "Proxy tidak berubah", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                if (raw.isEmpty()) {
+                    ProxyStore.save(this, space.slot, null)
+                    Toast.makeText(this, "Proxy ${space.name} dimatikan", Toast.LENGTH_SHORT).show()
+                } else {
+                    val parsed = ProxyLogic.parse(raw)
+                    if (parsed == null) {
+                        Toast.makeText(this, "Format proxy tidak dikenal", Toast.LENGTH_LONG).show()
+                    } else {
+                        ProxyStore.save(this, space.slot, parsed)
+                        Toast.makeText(
+                            this,
+                            "Proxy disimpan. Tutup lalu buka lagi ${space.name} supaya berlaku.",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+                reload()
+            }
+            .setNeutralButton("Tes proxy", null)
+            .setNegativeButton("Batal", null)
+            .create()
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+            val rawInput = input.text.toString().trim()
+            val parsed = if (current != null && rawInput == ProxyLogic.masked(current)) {
+                current
+            } else {
+                ProxyLogic.parse(rawInput)
+            }
+            if (parsed == null) {
+                status.text = "Format proxy tidak dikenal."
+                return@setOnClickListener
+            }
+            status.text = "Mengetes proxy…"
+            Thread {
+                val result = ProxyTester.test(parsed)
+                runOnUiThread { status.text = result.message }
+            }.start()
+        }
+    }
+
+    private fun launchAvatarPicker(space: Space) {
+        pendingAvatarSpace = space
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivityForResult(intent, REQ_AVATAR)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, "Tidak ada pemilih gambar di HP ini", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun applyAvatar(uri: Uri) {
+        val space = pendingAvatarSpace ?: return
+        pendingAvatarSpace = null
+        val fileName = AvatarStore.saveFromUri(this, space.id, uri)
+        if (fileName == null) {
+            Toast.makeText(this, "Gambar tidak bisa dibaca", Toast.LENGTH_LONG).show()
+            return
+        }
+        SpaceStore.update(this, space.copy(avatarFile = fileName))
+        Toast.makeText(this, "Avatar ${space.name} diganti", Toast.LENGTH_SHORT).show()
+        reload()
+    }
+
+    private fun showDownloadDirDialog() {
+        val current = DownloadDirFile.read(this)
+        AlertDialog.Builder(this)
+            .setTitle("Folder unduhan")
+            .setMessage(
+                if (current == null) {
+                    "Sekarang: gambar masuk galeri (Pictures/MuseMulti), video masuk " +
+                        "Movies/MuseMulti, file lain Download/MuseMulti.\n\n" +
+                        "Kamu juga bisa memilih satu folder sendiri untuk semua unduhan."
+                } else {
+                    "Sekarang semua unduhan masuk folder pilihanmu sendiri.\n\n" +
+                        "Kamu bisa ganti folder, atau kembali ke aturan galeri/video/Download."
+                },
+            )
+            .setPositiveButton("Pilih folder") { _, _ -> launchDownloadDirPicker() }
+            .setNeutralButton("Pakai galeri bawaan") { _, _ ->
+                DownloadDirFile.write(this, null)
+                Toast.makeText(this, "Unduhan kembali ke galeri/video/Download", Toast.LENGTH_LONG).show()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun launchDownloadDirPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+            )
+        }
+        try {
+            startActivityForResult(intent, REQ_DOWNLOAD_DIR)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, "Tidak ada pemilih folder di HP ini", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun applyDownloadDir(uri: Uri) {
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        } catch (e: Exception) { /* izin sementara tetap bisa dipakai sesi ini */ }
+        DownloadDirFile.write(this, uri)
+        Toast.makeText(this, "Folder unduhan diganti", Toast.LENGTH_SHORT).show()
     }
 
     /** Reset data login satu Space (Fase 3): hapus cookie/sesi Space itu
@@ -555,8 +851,10 @@ class MainActivity : Activity() {
         val view = LayoutInflater.from(this).inflate(R.layout.dialog_space, null)
         val nameInput = view.findViewById<EditText>(R.id.input_name)
         val urlInput = view.findViewById<EditText>(R.id.input_url)
+        val labelInput = view.findViewById<EditText>(R.id.input_label)
         nameInput.setText(space.name)
         urlInput.setText(space.homeUrl)
+        labelInput.setText(space.label)
         val state = DialogState(space.color, space.icon, iconPicked = true)
         setupPickers(view, nameInput, state)
         AlertDialog.Builder(this)
@@ -568,6 +866,7 @@ class MainActivity : Activity() {
                     homeUrl = SpaceStore.normalizeUrl(urlInput.text.toString()),
                     color = state.color,
                     icon = state.icon,
+                    label = labelInput.text.toString().trim(),
                 )
                 SpaceStore.update(this, updated)
                 reload()
@@ -597,21 +896,36 @@ class MainActivity : Activity() {
     // disentuh (lihat SpaceBackup.kt).
 
     /** Penjelasan isi file dulu — supaya Seed tahu file ini aman dibagikan. */
+    private var backupIncludeProxy: Boolean = false
+
     private fun showBackupInfo() {
         if (spaces.isEmpty()) {
             Toast.makeText(this, "Belum ada Space untuk dibackup", Toast.LENGTH_SHORT).show()
             return
         }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(16), dp(24), dp(8))
+        }
+        val info = TextView(this).apply {
+            text = "File backup berisi nama, label, urutan, alamat web, warna, dan ikon " +
+                "tiap Space — TIDAK berisi cookie, password akun, atau sesi login.\n\n" +
+                "Setelah restore di HP lain, Space harus login lagi."
+            textSize = 14f
+        }
+        val check = CheckBox(this).apply {
+            text = "Sertakan proxy slot (file jadi berisi sandi proxy — jaga seperti rahasia)"
+            isChecked = false
+        }
+        container.addView(info)
+        container.addView(check)
         AlertDialog.Builder(this)
             .setTitle("Backup Space")
-            .setMessage(
-                "File backup hanya berisi nama, alamat web, warna, dan ikon tiap Space — " +
-                    "TIDAK berisi cookie, password, atau sesi login.\n\n" +
-                    "File ini aman disimpan di mana saja dan dibagikan ke siapa saja; " +
-                    "siapa pun yang membukanya tidak bisa masuk ke akun Muse kamu.\n\n" +
-                    "Setelah restore, Space harus login lagi.",
-            )
-            .setPositiveButton("Pilih lokasi simpan") { _, _ -> launchBackupCreator() }
+            .setView(container)
+            .setPositiveButton("Pilih lokasi simpan") { _, _ ->
+                backupIncludeProxy = check.isChecked
+                launchBackupCreator()
+            }
             .setNegativeButton("Batal", null)
             .show()
     }
@@ -631,7 +945,7 @@ class MainActivity : Activity() {
 
     private fun writeBackupFile(uri: Uri) {
         try {
-            val json = SpaceBackup.buildJson(this)
+            val json = SpaceBackup.buildJson(this, includeProxy = backupIncludeProxy)
             contentResolver.openOutputStream(uri)?.use { out ->
                 out.write(json.toString(2).toByteArray(Charsets.UTF_8))
             } ?: run {
@@ -696,6 +1010,10 @@ class MainActivity : Activity() {
             )
             .setPositiveButton("Pulihkan") { _, _ ->
                 SpaceStore.save(this, restored)
+                // Proxy hanya ada di file bila Seed dulu mencentang sertakan.
+                SpaceBackup.lastParsedProxies.forEach { (slot, proxy) ->
+                    ProxyStore.save(this, slot, proxy)
+                }
                 reload()
                 Toast.makeText(
                     this,

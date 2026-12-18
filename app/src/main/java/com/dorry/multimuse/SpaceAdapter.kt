@@ -1,17 +1,21 @@
 package com.dorry.multimuse
 
+import android.graphics.Outline
 import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import com.dorry.multimuse.data.AvatarStore
 import com.dorry.multimuse.data.Space
 
 /**
- * Kartu dashboard elegan v0.14: sudut membulat, bayangan lembut
- * (elevation), ikon slot, status jujur (pernah dibuka / belum — BUKAN
- * klaim login), dan terakhir dibuka.
+ * Kartu dashboard: avatar gambar atau ikon huruf, nama, label, status
+ * login (dari tanda proses slot), terakhir dibuka, pegangan geser urutan.
  */
 class SpaceAdapter(
     private var spaces: List<Space>,
@@ -19,17 +23,21 @@ class SpaceAdapter(
     private val onLongPress: (Space) -> Unit,
 ) : RecyclerView.Adapter<SpaceAdapter.ViewHolder>() {
 
-    /** Warna kartu mengikuti tema dashboard; diatur MainActivity. */
     var cardColor: Int = 0xFFFFFFFF.toInt()
     var titleColor: Int = 0xFF241722.toInt()
     var mutedColor: Int = 0xFF7A6472.toInt()
     var lastOpened: (Space) -> Long = { 0L }
+    var loginState: (Space) -> LoginState = { LoginState.UNKNOWN }
+    /** Dipanggil saat pegangan ≡ disentuh — MainActivity mulai drag. */
+    var onDragStart: ((RecyclerView.ViewHolder) -> Unit)? = null
 
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+        val avatar: ImageView = view.findViewById(R.id.space_avatar)
         val icon: TextView = view.findViewById(R.id.space_icon)
         val name: TextView = view.findViewById(R.id.space_name)
         val status: TextView = view.findViewById(R.id.space_status)
         val url: TextView = view.findViewById(R.id.space_url)
+        val drag: TextView = view.findViewById(R.id.space_drag)
         val chevron: TextView = view.findViewById(R.id.space_chevron)
     }
 
@@ -47,24 +55,54 @@ class SpaceAdapter(
             cornerRadius = 22f * density
             setColor(cardColor)
         }
-        holder.icon.text = space.icon.ifEmpty { "M" }
-        holder.icon.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(space.color)
+        val bitmap = AvatarStore.load(holder.itemView.context, space.avatarFile)
+        if (bitmap != null) {
+            holder.avatar.setImageBitmap(bitmap)
+            holder.avatar.visibility = View.VISIBLE
+            holder.avatar.outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setOval(0, 0, view.width, view.height)
+                }
+            }
+            holder.avatar.clipToOutline = true
+            holder.icon.visibility = View.GONE
+        } else {
+            holder.avatar.visibility = View.GONE
+            holder.icon.visibility = View.VISIBLE
+            holder.icon.text = space.icon.ifEmpty { "M" }
+            holder.icon.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(space.color)
+            }
         }
         holder.name.text = space.name
         holder.name.setTextColor(titleColor)
         val opened = lastOpened(space)
-        holder.status.text = if (opened > 0L) {
-            "Slot ${space.slot} • Terakhir dibuka ${DashboardLogic.relativeLabel(opened, System.currentTimeMillis())}"
+        val openedLabel = if (opened > 0L) {
+            "terakhir dibuka ${DashboardLogic.relativeLabel(opened, System.currentTimeMillis())}"
         } else {
-            "Slot ${space.slot} • Belum pernah dibuka"
+            "belum pernah dibuka"
         }
+        val dot = when (loginState(space)) {
+            LoginState.LOGGED_IN -> "🟢"
+            LoginState.LOGGED_OUT -> "⚪"
+            LoginState.UNKNOWN -> "◌"
+        }
+        val labelPart = if (space.label.isNotEmpty()) " • ${space.label}" else ""
+        holder.status.text =
+            "$dot ${LoginStatus.label(loginState(space))} • Slot ${space.slot}$labelPart • $openedLabel"
         holder.url.text = space.homeUrl
         holder.url.setTextColor(mutedColor)
         holder.chevron.setTextColor(mutedColor)
+        holder.drag.setTextColor(mutedColor)
         holder.itemView.setOnClickListener { onOpen(space) }
         holder.itemView.setOnLongClickListener { onLongPress(space); true }
+        holder.drag.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                onDragStart?.invoke(holder)
+            }
+            false
+        }
     }
 
     override fun getItemCount(): Int = spaces.size
@@ -72,5 +110,13 @@ class SpaceAdapter(
     fun update(newSpaces: List<Space>) {
         spaces = newSpaces
         notifyDataSetChanged()
+    }
+
+    fun current(): List<Space> = spaces
+
+    /** Geser satu kartu saat drag — tanpa menggambar ulang semua. */
+    fun moveItem(from: Int, to: Int, newOrder: List<Space>) {
+        spaces = newOrder
+        notifyItemMoved(from, to)
     }
 }

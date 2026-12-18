@@ -33,23 +33,34 @@ import java.util.UUID
  * tidak ada jalur hapus diam-diam di sini (lihat tools/check-isolation.py).
  */
 object SpaceBackup {
-    const val BACKUP_VERSION = 1
+    const val BACKUP_VERSION = 2
     const val BACKUP_APP = "Muse Multi HP"
     const val DEFAULT_FILE_NAME = "muse-multi-backup.json"
 
     /** File backup tidak bisa dipakai — pesan sudah dalam bahasa Indonesia. */
     class BackupException(message: String) : Exception(message)
 
-    /** Bangun JSON backup dari daftar Space saat ini. Hanya metadata. */
-    fun buildJson(context: Context): JSONObject {
+    /**
+     * Bangun JSON backup dari daftar Space saat ini (urutan tampil ikut).
+     * Hanya metadata. Proxy TIDAK ikut kecuali includeProxy=true pilihan
+     * Seed sendiri — kalau ikut, file berisi sandi proxy dan harus dijaga
+     * seperti rahasia (dialog backup memperingatkan ini).
+     */
+    fun buildJson(context: Context, includeProxy: Boolean = false): JSONObject {
         val arr = JSONArray()
-        SpaceStore.load(context).sortedBy { it.slot }.forEach { s ->
+        SpaceStore.load(context).forEach { s ->
             arr.put(JSONObject().apply {
                 put("slot", s.slot)
                 put("name", s.name)
                 put("homeUrl", s.homeUrl)
                 put("color", s.color)
                 put("icon", s.icon)
+                put("label", s.label)
+                if (includeProxy) {
+                    ProxyStore.load(context, s.slot)?.let { proxy ->
+                        put("proxy", com.dorry.multimuse.ProxyLogic.serialize(proxy))
+                    }
+                }
             })
         }
         return JSONObject().apply {
@@ -76,7 +87,7 @@ object SpaceBackup {
         if (root.has("app") && root.optString("app") != BACKUP_APP) {
             throw BackupException("File ini bukan backup Muse Multi HP.")
         }
-        if (root.has("version") && root.optInt("version", BACKUP_VERSION) != BACKUP_VERSION) {
+        if (root.has("version") && root.optInt("version", BACKUP_VERSION) !in 1..BACKUP_VERSION) {
             throw BackupException(
                 "Versi backup tidak dikenal (versi ${root.optInt("version")}). " +
                     "File ini mungkin dari versi aplikasi yang lebih baru.",
@@ -94,6 +105,7 @@ object SpaceBackup {
             throw BackupException("File berisi lebih dari ${SpaceStore.MAX_SPACES} Space.")
         }
         val seenSlots = mutableSetOf<Int>()
+        val proxies = mutableMapOf<Int, com.dorry.multimuse.ProxyConf>()
         val out = mutableListOf<Space>()
         for (i in 0 until arr.length()) {
             val o = try {
@@ -133,12 +145,23 @@ object SpaceBackup {
                     color = color,
                     icon = icon,
                     slot = slot,
+                    label = o.optString("label", ""),
                 ),
             )
+            val proxyRaw = o.optString("proxy", "")
+            if (proxyRaw.isNotEmpty()) {
+                com.dorry.multimuse.ProxyLogic.parse(proxyRaw)?.let { proxies[slot] = it }
+            }
         }
-        out.sortBy { it.slot }
+        // Urutan file = urutan tampil (v0.15). Backup v1 urut slot, tetap sama.
+        lastParsedProxies = proxies
         return out
     }
+
+    /** Proxy dari file backup terakhir yang di-parse (hanya bila Seed
+     *  dulu mencentang sertakan proxy). Diterapkan saat restore. */
+    var lastParsedProxies: Map<Int, com.dorry.multimuse.ProxyConf> = emptyMap()
+        private set
 
     /** Ringkasan daftar Space untuk dialog konfirmasi restore. */
     fun summary(spaces: List<Space>): String {
