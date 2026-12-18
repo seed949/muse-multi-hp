@@ -73,6 +73,9 @@ object Shortcuts {
             5 -> SpaceActivity5::class.java
             6 -> SpaceActivity6::class.java
             7 -> SpaceActivity7::class.java
+            8 -> SpaceActivity8::class.java
+            9 -> SpaceActivity9::class.java
+            10 -> SpaceActivity10::class.java
             else -> SpaceActivity1::class.java
         }
         return Intent(context, activityClass).apply {
