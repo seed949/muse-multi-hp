@@ -3,8 +3,7 @@
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FFFFF1F6"
-    android:fitsSystemWindows="true">
+    android:background="#FFFFF1F6">
 
     <ImageView
         android:id="@+id/wallpaper"
@@ -22,6 +21,7 @@
         android:visibility="gone" />
 
     <LinearLayout
+        android:id="@+id/content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
@@ -148,6 +148,11 @@
 
             <Button
                 android:id="@+id/btn_theme"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textSize="13sp"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
                 android:layout_width="0dp"
                 android:layout_height="46dp"
                 android:layout_weight="1"
@@ -156,15 +161,25 @@
 
             <Button
                 android:id="@+id/btn_lock_settings"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textSize="13sp"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
                 android:layout_width="0dp"
                 android:layout_height="46dp"
-                android:layout_weight="1.4"
+                android:layout_weight="1.6"
                 android:layout_marginStart="8dp"
                 android:text="Kunci aplikasi"
                 android:textAllCaps="false" />
 
             <Button
                 android:id="@+id/btn_backup"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textSize="13sp"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
                 android:layout_width="0dp"
                 android:layout_height="46dp"
                 android:layout_weight="1"
@@ -174,6 +189,11 @@
 
             <Button
                 android:id="@+id/btn_download_dir"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textSize="13sp"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
                 android:layout_width="0dp"
                 android:layout_height="46dp"
                 android:layout_weight="1"
@@ -183,6 +203,11 @@
 
             <Button
                 android:id="@+id/btn_restore"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textSize="13sp"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
                 android:layout_width="0dp"
                 android:layout_height="46dp"
                 android:layout_weight="1"
