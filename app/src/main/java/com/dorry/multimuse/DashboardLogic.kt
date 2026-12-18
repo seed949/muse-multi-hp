@@ -82,3 +82,19 @@ object DashboardPrefs {
             .apply()
     }
 }
+
+/** Ukuran ikon dock bawah (v0.15.1): semua ikon harus muat selebar layar,
+ *  tidak meluber kepotong tepi seperti laporan Seed 18 Des 2026. */
+object DockLogic {
+    const val GAP_DP = 6
+    private const val MAX_ICON_DP = 52
+    private const val MIN_ICON_DP = 36
+    // Margin dock 16dp kiri+kanan, padding dock 8dp kiri+kanan.
+    private const val CHROME_DP = 32 + 16
+
+    fun iconSizeDp(screenWidthDp: Int, iconCount: Int): Int {
+        if (iconCount <= 0) return MAX_ICON_DP
+        val available = screenWidthDp - CHROME_DP - GAP_DP * (iconCount - 1)
+        return (available / iconCount).coerceIn(MIN_ICON_DP, MAX_ICON_DP)
+    }
+}
