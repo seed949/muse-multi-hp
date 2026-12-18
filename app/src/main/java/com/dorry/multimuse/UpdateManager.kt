@@ -63,18 +63,42 @@ object UpdateManager {
         activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: "0"
     } catch (e: Exception) { "0" }
 
+
+    /** v0.16.3: dialog update selaras pink metalik panel lain. */
+    private fun panelDialog(
+        activity: Activity,
+        title: String,
+        message: String,
+        primaryLabel: String,
+        onPrimary: () -> Unit,
+        quietLabel: String? = null,
+    ) {
+        val dark = DashboardPrefs.theme(activity) == DashboardTheme.DARK
+        val root = PanelUi.container(activity, dark, title)
+        root.addView(PanelUi.spacer(activity, 10))
+        root.addView(PanelUi.note(activity, dark, message).apply { textSize = 14f })
+        root.addView(PanelUi.spacer(activity, 14))
+        lateinit var dialog: AlertDialog
+        root.addView(PanelUi.primaryButton(activity, primaryLabel) {
+            dialog.dismiss(); onPrimary()
+        })
+        if (quietLabel != null) {
+            root.addView(PanelUi.quietButton(activity, dark, quietLabel) { dialog.dismiss() })
+        }
+        dialog = AlertDialog.Builder(activity).setView(root).create()
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+    }
+
     private fun offerDownload(activity: Activity, release: ReleaseInfo, current: String) {
-        AlertDialog.Builder(activity)
-            .setTitle("Versi baru ${release.tag}")
-            .setMessage(
-                "Versi terpasang $current. Unduh ${release.apkName} dari " +
-                    "GitHub repo kita? Tanda tangannya dicek dulu sebelum " +
-                    "kamu diminta memasang. Login semua slot tetap aman " +
-                    "(install menimpa, jangan uninstall).",
-            )
-            .setPositiveButton("Unduh") { _, _ -> download(activity, release) }
-            .setNegativeButton("Nanti saja", null)
-            .show()
+        panelDialog(
+            activity, "Versi baru ${release.tag}",
+            "Versi terpasang $current. Unduh ${release.apkName} dari " +
+                "GitHub repo kita? Tanda tangannya dicek dulu sebelum " +
+                "kamu diminta memasang. Login semua slot tetap aman " +
+                "(install menimpa, jangan uninstall).",
+            "Unduh", { download(activity, release) }, "Nanti saja",
+        )
     }
 
     private fun download(activity: Activity, release: ReleaseInfo) {
@@ -87,14 +111,12 @@ object UpdateManager {
                 activity.runOnUiThread {
                     if (!ok) {
                         file.delete()
-                        AlertDialog.Builder(activity)
-                            .setTitle("Update ditolak")
-                            .setMessage(
-                                "Tanda tangan APK unduhan BEDA dengan aplikasi " +
-                                    "ini, jadi tidak dipasang. File dihapus.",
-                            )
-                            .setPositiveButton("OK", null)
-                            .show()
+                        panelDialog(
+                            activity, "Update ditolak",
+                            "Tanda tangan APK unduhan BEDA dengan aplikasi " +
+                                "ini, jadi tidak dipasang. File dihapus.",
+                            "OK", {},
+                        )
                     } else {
                         offerInstall(activity, file, release)
                     }
@@ -111,16 +133,13 @@ object UpdateManager {
     }
 
     private fun offerInstall(activity: Activity, file: File, release: ReleaseInfo) {
-        AlertDialog.Builder(activity)
-            .setTitle("Siap dipasang")
-            .setMessage(
-                "${release.tag} terunduh dan tanda tangannya sama. " +
-                    "Tekan Pasang, lalu setujui di installer HP. " +
-                    "Install menimpa — login slot tetap.",
-            )
-            .setPositiveButton("Pasang") { _, _ -> install(activity, file) }
-            .setNegativeButton("Nanti saja", null)
-            .show()
+        panelDialog(
+            activity, "Siap dipasang",
+            "${release.tag} terunduh dan tanda tangannya sama. " +
+                "Tekan Pasang, lalu setujui di installer HP. " +
+                "Install menimpa — login slot tetap.",
+            "Pasang", { install(activity, file) }, "Nanti saja",
+        )
     }
 
     private fun install(activity: Activity, file: File) {
