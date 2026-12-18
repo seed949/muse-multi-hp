@@ -5,6 +5,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -208,10 +210,20 @@ open class SpaceActivity : Activity() {
         space = found
 
         setContentView(R.layout.activity_space)
+        // v0.15.1: ruang status bar di atas + navigation bar di bawah,
+        // (padding bawah root mengangkat WebView + tombol Balik ke Muse).
+        SystemBars.paint(this, 0xFFFFF1F6.toInt(), lightIcons = true)
+        SystemBars.onInsets(findViewById(R.id.space_root)) { top, bottom ->
+            val root = findViewById<View>(R.id.space_root)
+            root.setPadding(0, top, 0, bottom)
+        }
         val titleView = findViewById<TextView>(R.id.space_title)
         titleView.text = space.name
         findViewById<View>(R.id.space_topbar).setBackgroundColor(space.color)
         findViewById<Button>(R.id.btn_home).setOnClickListener { goHome() }
+        findViewById<Button>(R.id.btn_paste_image).setOnClickListener {
+            pasteClipboardImage()
+        }
         progressBar = findViewById(R.id.space_progress)
         webViewContainer = findViewById(R.id.webview_container)
         crashView = findViewById(R.id.crash_view)
@@ -505,6 +517,75 @@ open class SpaceActivity : Activity() {
      * crash tampil), buat ulang WebView dulu — recreateWebView memuat lastUrl
      * (yang sudah diubah ke home).
      */
+    /**
+     * Tempel gambar dari clipboard ke kotak chat (v0.15.1, permintaan
+     * Seed). Clipboard HANYA dibaca saat tombol ini ditekan. Gambar
+     * diteruskan ke halaman sebagai lampiran, tidak disimpan di HP.
+     */
+    private fun pasteClipboardImage() {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = clipboard.primaryClip
+        var uri: Uri? = null
+        if (clip != null) {
+            for (i in 0 until clip.itemCount) {
+                val itemUri = clip.getItemAt(i).uri
+                if (itemUri != null) { uri = itemUri; break }
+            }
+        }
+        if (uri == null) {
+            Toast.makeText(
+                this,
+                "Clipboard kosong / bukan gambar. Salin screenshot dulu, lalu tempel lagi",
+                Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+        val mime = contentResolver.getType(uri)
+        if (!PasteLogic.isImageMime(mime)) {
+            Toast.makeText(
+                this, "Isi clipboard bukan gambar", Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+        Thread {
+            try {
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw Exception("tidak terbaca")
+                if (bytes.size > PasteLogic.MAX_BYTES) {
+                    runOnUiThread {
+                        Toast.makeText(
+                            this, "Gambarnya terlalu besar untuk ditempel",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                    return@Thread
+                }
+                val base64 = android.util.Base64.encodeToString(
+                    bytes, android.util.Base64.NO_WRAP,
+                )
+                val js = PasteLogic.jsScript(
+                    base64, mime!!,
+                    PasteLogic.fileName(mime, System.currentTimeMillis()),
+                )
+                runOnUiThread {
+                    if (!::webView.isInitialized) return@runOnUiThread
+                    webView.evaluateJavascript(js) { result ->
+                        Toast.makeText(
+                            this, PasteLogic.messageFor(result), Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(
+                        this, "Gambar clipboard tidak bisa dibaca",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+        }.start()
+    }
+
     private fun goHome() {
         lastUrl = space.homeUrl
         SpaceStore.saveLastUrl(this, slot, space.homeUrl)
