@@ -117,6 +117,9 @@ open class SpaceActivity : Activity() {
 
     /** Unduhan berjalan (fitur 5) + bar kemajuannya. */
     private var downloader: SlotDownloader? = null
+
+    /** Sesi unduhan bergenerasi (v0.16.1): Batal langsung menghilangkan bar. */
+    private val downloadSession = DownloadSession()
     private lateinit var downloadBar: View
     private lateinit var downloadText: TextView
     private lateinit var downloadProgress: ProgressBar
@@ -253,7 +256,7 @@ open class SpaceActivity : Activity() {
         returnButton = findViewById(R.id.btn_return_muse)
         returnButton.setOnClickListener { returnToMuse() }
         findViewById<Button>(R.id.btn_download_cancel).setOnClickListener {
-            downloader?.cancel()
+            cancelDownload()
         }
         slotProxy = ProxyStore.load(this, slot)
 
@@ -746,7 +749,12 @@ open class SpaceActivity : Activity() {
         Process.killProcess(Process.myPid())
     }
 
-    /** Terima file blob: dari halaman sebagai base64 (fitur 5). */
+    /**
+     * Terima file blob: dari halaman (fitur 5, diperbaiki v0.16.1).
+     * Blob besar dikirim per potongan ke file sementara — bukan satu
+     * base64 utuh yang menghabiskan memori untuk video. Nilai balik
+     * false = Seed membatalkan, halaman berhenti mengirim.
+     */
     inner class DownloadBridge {
         @JavascriptInterface
         fun saveBase64(fileName: String, mimeType: String, base64: String) {
@@ -754,12 +762,60 @@ open class SpaceActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun beginBlob(fileName: String, mimeType: String, totalBytes: Long): Boolean {
+            val dl = downloader ?: return false
+            return dl.beginBlob(totalBytes)
+        }
+
+        @JavascriptInterface
+        fun blobChunk(fileName: String, base64: String): Boolean {
+            val dl = downloader ?: return false
+            val gen = blobGeneration
+            return dl.blobChunk(base64) { percent ->
+                runOnUiThread { if (downloadSession.shouldShow(gen)) showDownloadBar(fileName, percent) }
+            }
+        }
+
+        @JavascriptInterface
+        fun endBlob(fileName: String, mimeType: String) {
+            val dl = downloader ?: return
+            val gen = blobGeneration
+            Thread {
+                try {
+                    val result = dl.finishBlob(fileName, mimeType) { percent ->
+                        runOnUiThread {
+                            if (downloadSession.shouldShow(gen)) showDownloadBar(fileName, percent)
+                        }
+                    }
+                    runOnUiThread { finishDownloadUi(gen, dl, "Selesai — $result") }
+                } catch (e: Exception) {
+                    runOnUiThread { failDownloadUi(gen, dl, e) }
+                }
+            }.start()
+        }
+
+        @JavascriptInterface
         fun failed(message: String) {
+            val dl = downloader
+            val gen = blobGeneration
+            dl?.abortBlob()
             runOnUiThread {
-                Toast.makeText(this@SpaceActivity, "Unduhan gagal: $message", Toast.LENGTH_LONG).show()
+                if (dl != null) {
+                    failDownloadUi(gen, dl, DownloadException(DownloadFix.friendlyError(null)))
+                } else {
+                    hideDownloadBar()
+                    Toast.makeText(
+                        this@SpaceActivity,
+                        "Unduhan gagal: ${DownloadFix.friendlyError(null)}",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
             }
         }
     }
+
+    /** Generasi sesi blob yang sedang diterima jembatan. */
+    @Volatile private var blobGeneration: Int = 0
 
     // ================= Notifikasi per Space (v2, item 5) =================
     //
@@ -985,22 +1041,70 @@ open class SpaceActivity : Activity() {
 
     // ================= Download =================
 
+    /**
+     * Batal (v0.16.1): bar hilang SAAT ITU JUGA, unduhan dihentikan
+     * (stream ditutup supaya read() yang memblokir lepas), file
+     * setengah jadi dibersihkan jalur simpan. Callback lama dari
+     * generasi ini diabaikan sesi, jadi bar tidak hidup lagi.
+     */
+    private fun cancelDownload() {
+        val gen = downloadSession.cancel()
+        val dl = downloader
+        downloader = null
+        dl?.cancel()
+        dl?.abortBlob()
+        hideDownloadBar()
+        if (gen != 0) {
+            Toast.makeText(this, "Unduhan dibatalkan", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun finishDownloadUi(gen: Int, dl: SlotDownloader, message: String) {
+        if (!downloadSession.finish(gen)) return
+        if (downloader === dl) downloader = null
+        hideDownloadBar()
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    private fun failDownloadUi(gen: Int, dl: SlotDownloader, e: Exception) {
+        if (downloadSession.wasCancelled(gen)) return
+        if (!downloadSession.finish(gen)) return
+        if (downloader === dl) downloader = null
+        hideDownloadBar()
+        val message = e.message ?: DownloadFix.friendlyError(null)
+        Toast.makeText(this, "Unduhan gagal: $message", Toast.LENGTH_LONG).show()
+    }
+
     private fun startDownload(url: String, userAgent: String, contentDisposition: String, mimeType: String) {
         val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
         when {
             url.startsWith("blob:") -> {
-                // Minta halaman membaca blob-nya sendiri lalu menyerahkan
-                // isinya ke jembatan SeedDownload sebagai base64.
-                val js = "(function(){fetch(" + org.json.JSONObject.quote(url) + ")" +
-                    ".then(function(r){return r.blob()})" +
-                    ".then(function(b){var fr=new FileReader();" +
-                    "fr.onload=function(){var s=String(fr.result);" +
-                    "SeedDownload.saveBase64(" + org.json.JSONObject.quote(fileName) + "," +
-                    org.json.JSONObject.quote(mimeType) + ",s.substring(s.indexOf(',')+1))};" +
-                    "fr.readAsDataURL(b)})" +
-                    ".catch(function(e){SeedDownload.failed(String(e))})})()"
-                webView.evaluateJavascript(js, null)
+                // Minta halaman membaca blob-nya sendiri dan mengirimnya
+                // per potongan ke jembatan SeedDownload (v0.16.1: video
+                // besar tidak lagi satu base64 utuh di memori). Sesi +
+                // downloader dibuat DULU supaya Batal bekerja selama
+                // halaman masih membaca blob.
+                val dl = SlotDownloader(this)
+                downloader = dl
+                val gen = downloadSession.begin()
+                blobGeneration = gen
                 showDownloadBar(fileName, -1)
+                val chunk = DownloadFix.BLOB_CHUNK_BYTES
+                val js = "(async function(){try{" +
+                    "var r=await fetch(" + org.json.JSONObject.quote(url) + ");" +
+                    "var b=await r.blob();" +
+                    "var name=" + org.json.JSONObject.quote(fileName) + ";" +
+                    "var mime=" + org.json.JSONObject.quote(mimeType) + "||b.type;" +
+                    "if(!SeedDownload.beginBlob(name,mime,b.size))return;" +
+                    "var buf=new Uint8Array(await b.arrayBuffer());" +
+                    "for(var i=0;i<buf.length;i+=" + chunk + "){" +
+                    "var part=buf.subarray(i,Math.min(i+" + chunk + ",buf.length));" +
+                    "var s='';for(var j=0;j<part.length;j+=8192){" +
+                    "s+=String.fromCharCode.apply(null,part.subarray(j,Math.min(j+8192,part.length)));}" +
+                    "if(!SeedDownload.blobChunk(name,btoa(s)))return;}" +
+                    "SeedDownload.endBlob(name,mime);" +
+                    "}catch(e){SeedDownload.failed(String(e))}})()"
+                webView.evaluateJavascript(js, null)
             }
             url.startsWith("data:") -> {
                 val comma = url.indexOf(',')
@@ -1028,25 +1132,22 @@ open class SpaceActivity : Activity() {
                 }
                 val dl = SlotDownloader(this)
                 downloader = dl
+                val gen = downloadSession.begin()
                 showDownloadBar(fileName, -1)
                 Thread {
                     try {
                         val result = dl.downloadHttp(
                             url, userAgent, cookie, fileName, mimeType, slotProxy,
-                        ) { percent -> runOnUiThread { showDownloadBar(fileName, percent) } }
-                        runOnUiThread {
-                            hideDownloadBar()
-                            Toast.makeText(this, "Selesai — $result", Toast.LENGTH_LONG).show()
+                        ) { percent ->
+                            runOnUiThread {
+                                if (downloadSession.shouldShow(gen)) {
+                                    showDownloadBar(fileName, percent)
+                                }
+                            }
                         }
+                        runOnUiThread { finishDownloadUi(gen, dl, "Selesai — $result") }
                     } catch (e: Exception) {
-                        runOnUiThread {
-                            hideDownloadBar()
-                            Toast.makeText(
-                                this, "Unduhan gagal: ${e.message}", Toast.LENGTH_LONG,
-                            ).show()
-                        }
-                    } finally {
-                        if (downloader === dl) downloader = null
+                        runOnUiThread { failDownloadUi(gen, dl, e) }
                     }
                 }.start()
             }
@@ -1056,23 +1157,18 @@ open class SpaceActivity : Activity() {
     private fun startBase64Download(fileName: String, mimeType: String, base64: String) {
         val dl = SlotDownloader(this)
         downloader = dl
+        val gen = downloadSession.begin()
         showDownloadBar(fileName, -1)
         Thread {
             try {
                 val result = dl.saveBase64(base64, fileName, mimeType) { percent ->
-                    runOnUiThread { showDownloadBar(fileName, percent) }
+                    runOnUiThread {
+                        if (downloadSession.shouldShow(gen)) showDownloadBar(fileName, percent)
+                    }
                 }
-                runOnUiThread {
-                    hideDownloadBar()
-                    Toast.makeText(this, "Selesai — $result", Toast.LENGTH_LONG).show()
-                }
+                runOnUiThread { finishDownloadUi(gen, dl, "Selesai — $result") }
             } catch (e: Exception) {
-                runOnUiThread {
-                    hideDownloadBar()
-                    Toast.makeText(this, "Unduhan gagal: ${e.message}", Toast.LENGTH_LONG).show()
-                }
-            } finally {
-                if (downloader === dl) downloader = null
+                runOnUiThread { failDownloadUi(gen, dl, e) }
             }
         }.start()
     }
