@@ -36,6 +36,7 @@ import com.dorry.multimuse.data.AvatarStore
 import com.dorry.multimuse.data.DownloadDirFile
 import com.dorry.multimuse.data.LoginStatusStore
 import com.dorry.multimuse.data.ProxyStore
+import com.dorry.multimuse.data.SlotStateStore
 import com.dorry.multimuse.data.Space
 import com.dorry.multimuse.data.SpaceBackup
 import com.dorry.multimuse.data.SpaceStore
@@ -114,6 +115,10 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btn_diskusi).setOnClickListener { openDiscord() }
         findViewById<Button>(R.id.btn_theme).setOnClickListener { showThemeDialog() }
         findViewById<Button>(R.id.btn_download_dir).setOnClickListener { showDownloadDirDialog() }
+        findViewById<Button>(R.id.btn_best_quota).setOnClickListener { openBestQuota() }
+        findViewById<Button>(R.id.btn_task_panel).setOnClickListener { showTaskPanel() }
+        findViewById<Button>(R.id.btn_ram).setOnClickListener { showRam() }
+        findViewById<Button>(R.id.btn_update).setOnClickListener { UpdateManager.check(this) }
         setupSearch(recycler)
         setupDragReorder(recycler)
         refreshEmptyState()
@@ -200,6 +205,8 @@ class MainActivity : Activity() {
         spaces = SpaceStore.load(this)
         adapter.lastOpened = { space -> SpaceStore.lastOpened(this, space.slot) }
         adapter.loginState = { space -> LoginStatusStore.read(this, space.slot) }
+        adapter.quota = { space -> SlotStateStore.readQuota(this, space.slot) }
+        adapter.unread = { space -> SlotStateStore.readUnread(this, space.slot) }
         adapter.update(filteredSpaces())
         refreshEmptyState()
         refreshSummary()
@@ -263,6 +270,88 @@ class MainActivity : Activity() {
             }
             .setCancelable(false)
             .show()
+    }
+
+    /** v0.16: buka manual akun kuota terbanyak yang terbaca. */
+    private fun openBestQuota() {
+        val bySlot = spaces.associate { it.slot to SlotStateStore.readQuota(this, it.slot)?.percentLeft }
+        val best = QuotaLogic.bestSlot(bySlot)
+        val space = spaces.firstOrNull { it.slot == best }
+        if (space == null) {
+            Toast.makeText(
+                this,
+                "Kuota belum terbaca di slot mana pun. Buka slotnya dulu sebentar, lalu coba lagi",
+                Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+        Toast.makeText(
+            this,
+            "Kuota terbanyak: ${space.name} (${bySlot[space.slot]}%)",
+            Toast.LENGTH_SHORT,
+        ).show()
+        openSpace(space)
+    }
+
+    /** v0.16: panel tugas lintas akun (baca-saja). */
+    private fun showTaskPanel() {
+        val lines = spaces.map { sp ->
+            val t = SlotStateStore.readTasks(this, sp.slot)
+            if (t == null || t.total == 0) {
+                "${sp.name}: belum ada sinyal tugas terbaca"
+            } else {
+                "${sp.name}: menunggu persetujuan ${t.waitingApproval} · " +
+                    "berjalan ${t.running} · selesai ${t.done}"
+            }
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Panel tugas semua akun")
+            .setMessage(
+                lines.joinToString("\n") +
+                    "\n\nHanya slot yang masih hidup yang bisa dipantau. " +
+                    "Persetujuan tetap kamu tekan sendiri di slotnya.",
+            )
+            .setItems(spaces.map { "Buka ${it.name}" }.toTypedArray()) { _, which ->
+                openSpace(spaces[which])
+            }
+            .setNegativeButton("Tutup", null)
+            .show()
+    }
+
+    /** v0.16: monitor RAM + bebaskan memori tanpa logout. */
+    private fun showRam() {
+        val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+        val info = android.app.ActivityManager.MemoryInfo()
+        am.getMemoryInfo(info)
+        val alive = aliveSlotProcesses()
+        AlertDialog.Builder(this)
+            .setTitle("RAM")
+            .setMessage(
+                RamLogic.label(info.availMem, info.totalMem) +
+                    "\nSlot yang masih hidup: ${alive.size} dari ${spaces.size}" +
+                    "\n\nBebaskan = tidurkan semua slot. Login tetap aman, " +
+                    "halaman terakhir kembali saat dibuka. Notifikasi slot " +
+                    "berhenti sampai slot dibuka lagi.",
+            )
+            .setPositiveButton("Bebaskan") { _, _ ->
+                alive.forEach { pid ->
+                    try { android.os.Process.killProcess(pid) } catch (e: Exception) { }
+                }
+                Toast.makeText(this, "Slot ditidurkan, login tetap aman", Toast.LENGTH_LONG).show()
+                reload()
+            }
+            .setNegativeButton("Tutup", null)
+            .show()
+    }
+
+    private fun aliveSlotProcesses(): List<Int> {
+        return try {
+            val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+            am.runningAppProcesses
+                ?.filter { it.processName.startsWith("$packageName:space") &&
+                    !it.processName.contains("Diskusi") }
+                ?.map { it.pid } ?: emptyList()
+        } catch (e: Exception) { emptyList() }
     }
 
     private fun openSpace(space: Space) {
