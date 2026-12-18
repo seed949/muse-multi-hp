@@ -24,6 +24,8 @@ class SpaceAdapter(
 ) : RecyclerView.Adapter<SpaceAdapter.ViewHolder>() {
 
     var cardColor: Int = 0xFFFFFFFF.toInt()
+    /** Kartu pink metalik di tema terang (v0.15.1). */
+    var metallicCards: Boolean = true
     var titleColor: Int = 0xFF241722.toInt()
     var mutedColor: Int = 0xFF7A6472.toInt()
     var lastOpened: (Space) -> Long = { 0L }
@@ -50,7 +52,9 @@ class SpaceAdapter(
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val space = spaces[position]
         val density = holder.itemView.resources.displayMetrics.density
-        holder.itemView.background = GradientDrawable().apply {
+        holder.itemView.background = if (metallicCards) {
+            Metallic.card(22f * density)
+        } else GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = 22f * density
             setColor(cardColor)
@@ -70,10 +74,7 @@ class SpaceAdapter(
             holder.avatar.visibility = View.GONE
             holder.icon.visibility = View.VISIBLE
             holder.icon.text = space.icon.ifEmpty { "M" }
-            holder.icon.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(space.color)
-            }
+            holder.icon.background = Metallic.iconOval(space.color)
         }
         holder.name.text = space.name
         holder.name.setTextColor(titleColor)
