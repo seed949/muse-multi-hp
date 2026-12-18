@@ -88,9 +88,9 @@ object DashboardPrefs {
 object DockLogic {
     const val GAP_DP = 6
     private const val MAX_ICON_DP = 52
-    private const val MIN_ICON_DP = 36
-    // Margin dock 16dp kiri+kanan, padding dock 8dp kiri+kanan.
-    private const val CHROME_DP = 32 + 16
+    private const val MIN_ICON_DP = 32
+    // Margin dock 8dp kiri+kanan, padding dock 8dp kiri+kanan.
+    private const val CHROME_DP = 16 + 16
 
     fun iconSizeDp(screenWidthDp: Int, iconCount: Int): Int {
         if (iconCount <= 0) return MAX_ICON_DP
