@@ -5,145 +5,185 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <!-- Bilah atas Space: judul + tombol "Kembali ke Muse" (selalu terlihat).
-         Tombol ini ada karena Seed: waktu buka tautan/web di Space, tidak ada
-         cara kembali ke Muse. Ketuk tombol = muat URL home Space ini.
-         Latar bilah = warna Space (diatur dari kode). -->
+    <!-- Strip aksen warna slot (v0.16.5): warna slot cukup strip tipis,
+         bukan latar bilah penuh yang menggelembung jadi area kosong raksasa. -->
+    <View
+        android:id="@+id/space_strip"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:background="#FF1A1A2E" />
+
+    <!-- Bilah atas Space (v0.16.5, rapian laporan Seed 19 Des 2026):
+         tinggi TETAP 56dp, latar pink metalik, judul satu baris lebar
+         terbatas, semua tombol 0dp+weight. Sebelumnya bilah wrap_content
+         + judul weight: tombol zoom baru membuat judul terjepit, teksnya
+         membungkus ke bawah, bilah jadi ±1/3 layar hijau kosong dan
+         tombol terakhir kepotong keluar layar. -->
     <LinearLayout
         android:id="@+id/space_topbar"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="56dp"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:paddingStart="12dp"
+        android:paddingStart="8dp"
         android:paddingEnd="8dp"
-        android:background="#FF1A1A2E">
+        android:background="#FFFFF1F6">
+
+        <TextView
+            android:id="@+id/space_dot"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="●"
+            android:textSize="14sp"
+            android:textColor="#FF1A1A2E" />
 
         <TextView
             android:id="@+id/space_title"
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:paddingTop="12dp"
-            android:paddingBottom="12dp"
-            android:textSize="16sp"
+            android:maxWidth="72dp"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="6dp"
+            android:textSize="13sp"
             android:textStyle="bold"
-            android:textColor="#FFFFFFFF" />
+            android:textColor="#FF241722" />
 
         <Button
             android:id="@+id/btn_paste_image"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="0dp"
+            android:layout_weight="1.35"
+            android:layout_height="40dp"
             android:minHeight="0dp"
-            android:layout_marginEnd="8dp"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp"
+            android:minWidth="0dp"
+            android:layout_marginEnd="4dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
+            android:paddingTop="0dp"
+            android:paddingBottom="0dp"
+            android:singleLine="true"
             android:text="📋 Tempel"
-            android:textSize="14sp"
+            android:textSize="13sp"
             android:textStyle="bold"
             android:textAllCaps="false"
-            android:textColor="#FF1A1A2E"
-            android:backgroundTint="#FFFFFFFF" />
+            android:textColor="#FFFFFFFF"
+            android:backgroundTint="#FFD6336C" />
 
         <Button
             android:id="@+id/btn_switch_account"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="0dp"
+            android:layout_weight="1.1"
+            android:layout_height="40dp"
             android:minHeight="0dp"
-            android:layout_marginEnd="8dp"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp"
+            android:minWidth="0dp"
+            android:layout_marginEnd="4dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
+            android:paddingTop="0dp"
+            android:paddingBottom="0dp"
+            android:singleLine="true"
             android:text="⇄ Akun"
-            android:textSize="14sp"
+            android:textSize="13sp"
             android:textStyle="bold"
             android:textAllCaps="false"
-            android:textColor="#FF1A1A2E"
+            android:textColor="#FF241722"
             android:backgroundTint="#FFFFFFFF" />
 
         <Button
             android:id="@+id/btn_fullscreen"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="0dp"
+            android:layout_weight="0.65"
+            android:layout_height="40dp"
             android:minHeight="0dp"
-            android:layout_marginEnd="8dp"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp"
+            android:minWidth="0dp"
+            android:layout_marginEnd="4dp"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp"
+            android:paddingTop="0dp"
+            android:paddingBottom="0dp"
+            android:singleLine="true"
             android:text="⛶"
-            android:textSize="14sp"
+            android:textSize="15sp"
             android:textStyle="bold"
             android:textAllCaps="false"
-            android:textColor="#FF1A1A2E"
+            android:textColor="#FF241722"
             android:backgroundTint="#FFFFFFFF"
             android:contentDescription="Layar penuh" />
 
         <Button
             android:id="@+id/btn_zoom_out"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="0dp"
+            android:layout_weight="0.6"
+            android:layout_height="40dp"
             android:minHeight="0dp"
             android:minWidth="0dp"
-            android:layout_marginEnd="4dp"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp"
+            android:layout_marginEnd="2dp"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp"
+            android:paddingTop="0dp"
+            android:paddingBottom="0dp"
+            android:singleLine="true"
             android:text="−"
             android:textSize="16sp"
             android:textStyle="bold"
             android:textAllCaps="false"
-            android:textColor="#FF1A1A2E"
+            android:textColor="#FF241722"
             android:backgroundTint="#FFFFFFFF"
             android:contentDescription="Perkecil halaman" />
 
         <TextView
             android:id="@+id/zoom_label"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
+            android:layout_weight="0.85"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="4dp"
+            android:gravity="center"
+            android:singleLine="true"
             android:text="100%"
             android:textSize="12sp"
             android:textStyle="bold"
-            android:textColor="#FFFFFFFF" />
+            android:textColor="#FF241722" />
 
         <Button
             android:id="@+id/btn_zoom_in"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="0dp"
+            android:layout_weight="0.6"
+            android:layout_height="40dp"
             android:minHeight="0dp"
             android:minWidth="0dp"
-            android:layout_marginEnd="8dp"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp"
+            android:layout_marginStart="2dp"
+            android:layout_marginEnd="4dp"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp"
+            android:paddingTop="0dp"
+            android:paddingBottom="0dp"
+            android:singleLine="true"
             android:text="+"
             android:textSize="16sp"
             android:textStyle="bold"
             android:textAllCaps="false"
-            android:textColor="#FF1A1A2E"
+            android:textColor="#FF241722"
             android:backgroundTint="#FFFFFFFF"
             android:contentDescription="Perbesar halaman" />
 
         <Button
             android:id="@+id/btn_home"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="0dp"
+            android:layout_weight="1.0"
+            android:layout_height="40dp"
             android:minHeight="0dp"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp"
+            android:minWidth="0dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
+            android:paddingTop="0dp"
+            android:paddingBottom="0dp"
+            android:singleLine="true"
             android:text="Muse"
-            android:textSize="14sp"
+            android:textSize="13sp"
             android:textStyle="bold"
-            android:textColor="#FF1A1A2E"
-            android:backgroundTint="#FFFFFFFF" />
+            android:textAllCaps="false"
+            android:textColor="#FFFFFFFF"
+            android:backgroundTint="#FF8E2A56" />
 
     </LinearLayout>
 
