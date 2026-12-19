@@ -237,7 +237,9 @@ open class SpaceActivity : Activity() {
         }
         val titleView = findViewById<TextView>(R.id.space_title)
         titleView.text = space.name
-        findViewById<View>(R.id.space_topbar).setBackgroundColor(space.color)
+        // v0.16.5: warna slot hanya strip 4dp + titik, bilah tetap pink.
+        findViewById<View>(R.id.space_strip).setBackgroundColor(space.color)
+        findViewById<TextView>(R.id.space_dot).setTextColor(space.color)
         findViewById<Button>(R.id.btn_home).setOnClickListener { goHome() }
         findViewById<Button>(R.id.btn_paste_image).setOnClickListener {
             pasteClipboardImage()
@@ -458,7 +460,7 @@ open class SpaceActivity : Activity() {
                 val box = findViewById<FrameLayout>(R.id.fullscreen_container)
                 box.addView(view)
                 box.visibility = View.VISIBLE
-                findViewById<View>(R.id.space_topbar).visibility = View.GONE
+                setTopbarVisible(false)
                 applyImmersive(true)
             }
 
@@ -470,7 +472,7 @@ open class SpaceActivity : Activity() {
                 customViewCallback?.onCustomViewHidden()
                 customViewCallback = null
                 if (!fullscreenOn) {
-                    findViewById<View>(R.id.space_topbar).visibility = View.VISIBLE
+                    setTopbarVisible(true)
                     applyImmersive(false)
                 }
             }
@@ -945,10 +947,16 @@ open class SpaceActivity : Activity() {
         Toast.makeText(this, "Zoom " + ZoomLogic.label(zoomPercent), Toast.LENGTH_SHORT).show()
     }
 
+    /** Bilah atas + strip aksen tampil/sembunyi bersama (fullscreen). */
+    private fun setTopbarVisible(show: Boolean) {
+        val v = if (show) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.space_topbar).visibility = v
+        findViewById<View>(R.id.space_strip).visibility = v
+    }
+
     private fun toggleFullscreen() {
         fullscreenOn = !fullscreenOn
-        findViewById<View>(R.id.space_topbar).visibility =
-            if (fullscreenOn) View.GONE else View.VISIBLE
+        setTopbarVisible(!fullscreenOn)
         applyImmersive(fullscreenOn)
         if (fullscreenOn) {
             Toast.makeText(this, "Layar penuh — tekan ⛶ lagi / Back untuk keluar",
