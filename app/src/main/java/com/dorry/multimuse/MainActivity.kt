@@ -65,6 +65,8 @@ class MainActivity : Activity() {
         private const val REQ_WALLPAPER = 2004
         private const val REQ_AVATAR = 2005
         private const val REQ_DOWNLOAD_DIR = 2006
+        private const val REQ_VPN_PREPARE = 2007
+        private const val REQ_VPN_CONFIG = 2008
     }
 
     /** Kata pencarian dashboard (v0.15). */
@@ -120,6 +122,7 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btn_task_panel).setOnClickListener { showTaskPanel() }
         findViewById<Button>(R.id.btn_ram).setOnClickListener { showRam() }
         findViewById<Button>(R.id.btn_update).setOnClickListener { UpdateManager.check(this) }
+        findViewById<Button>(R.id.btn_vpn).setOnClickListener { showVpnDialog() }
         setupSearch(recycler)
         setupDragReorder(recycler)
         refreshEmptyState()
@@ -163,6 +166,17 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_VPN_PREPARE) {
+            if (resultCode == RESULT_OK) {
+                VpnManager.start(this)
+                Toast.makeText(this, "VPN menyambung…", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(
+                    this, "Izin VPN ditolak, VPN tidak menyala", Toast.LENGTH_LONG,
+                ).show()
+            }
+            return
+        }
         if (resultCode != RESULT_OK) return
         val uri: Uri = data?.data ?: return
         if (requestCode == REQ_WALLPAPER) {
@@ -181,6 +195,7 @@ class MainActivity : Activity() {
             REQ_OPEN_BACKUP -> readBackupFile(uri)
             REQ_AVATAR -> applyAvatar(uri)
             REQ_DOWNLOAD_DIR -> applyDownloadDir(uri)
+            REQ_VPN_CONFIG -> importVpnConfig(uri)
         }
     }
 
@@ -1429,5 +1444,125 @@ class MainActivity : Activity() {
             .setNegativeButton("Batal", null)
             .show()
     }
-}
 
+    // ================= v0.16.6: VPN WireGuard di dalam aplikasi =================
+
+    private fun showVpnDialog() {
+        val statusText = when (VpnManager.status) {
+            VpnManager.Status.TERHUBUNG -> "VPN menyala"
+            VpnManager.Status.MENYAMBUNG -> "VPN menyambung…"
+            VpnManager.Status.GAGAL -> VpnManager.lastError ?: "VPN gagal menyala"
+            VpnManager.Status.MATI -> "VPN mati"
+        }
+        val endpoint = VpnManager.endpoint(this)
+        val configText = if (endpoint != null) {
+            "Config tersimpan. Server: $endpoint"
+        } else {
+            "Belum ada config. Impor file .conf WireGuard dari layanan VPN " +
+                "pilihanmu, atau tempel teks config-nya."
+        }
+        val items = mutableListOf<String>()
+        if (VpnManager.status == VpnManager.Status.TERHUBUNG ||
+            VpnManager.status == VpnManager.Status.MENYAMBUNG
+        ) {
+            items.add("Matikan VPN")
+        } else if (endpoint != null) {
+            items.add("Nyalakan VPN")
+        }
+        items.add("Impor file config (.conf)")
+        items.add("Tempel teks config")
+        if (endpoint != null) items.add("Hapus config")
+        AlertDialog.Builder(this)
+            .setTitle("VPN aplikasi")
+            .setMessage(
+                "$statusText\n$configText\n\n" +
+                    "VPN ini hanya untuk Muse Multi HP — aplikasi lain di HP " +
+                    "tetap internet biasa. Semua slot keluar dari server yang " +
+                    "sama. Proxy per slot tetap bisa dipakai bersamaan.",
+            )
+            .setItems(items.toTypedArray()) { _, which ->
+                when (items[which]) {
+                    "Nyalakan VPN" -> startVpnWithPermission()
+                    "Matikan VPN" -> {
+                        VpnManager.stop(this)
+                        Toast.makeText(this, "VPN dimatikan", Toast.LENGTH_SHORT).show()
+                    }
+                    "Impor file config (.conf)" -> launchVpnConfigPicker()
+                    "Tempel teks config" -> showPasteVpnConfig()
+                    "Hapus config" -> {
+                        VpnManager.stop(this)
+                        VpnManager.deleteConfig(this)
+                        Toast.makeText(this, "Config VPN dihapus", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton("Tutup", null)
+            .show()
+    }
+
+    private fun startVpnWithPermission() {
+        val prepare = android.net.VpnService.prepare(this)
+        if (prepare != null) {
+            // Dialog izin VPN bawaan Android — Seed yang menyetujui.
+            startActivityForResult(prepare, REQ_VPN_PREPARE)
+        } else {
+            VpnManager.start(this)
+            Toast.makeText(this, "VPN menyambung…", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun launchVpnConfigPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        try {
+            startActivityForResult(intent, REQ_VPN_CONFIG)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, "Tidak ada aplikasi pemilih file", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun importVpnConfig(uri: Uri) {
+        val text = try {
+            contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
+        } catch (e: Exception) {
+            null
+        }
+        if (text.isNullOrBlank()) {
+            Toast.makeText(this, "File config tidak bisa dibaca", Toast.LENGTH_LONG).show()
+            return
+        }
+        saveVpnConfig(text)
+    }
+
+    private fun showPasteVpnConfig() {
+        val input = EditText(this).apply {
+            hint = "Tempel isi file .conf di sini"
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            minLines = 6
+            gravity = Gravity.TOP
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Tempel teks config")
+            .setView(input)
+            .setPositiveButton("Simpan") { _, _ -> saveVpnConfig(input.text.toString()) }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun saveVpnConfig(text: String) {
+        val error = VpnManager.saveConfig(this, text)
+        if (error != null) {
+            Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+        } else {
+            Toast.makeText(
+                this,
+                "Config VPN tersimpan. Tekan tombol VPN lalu Nyalakan VPN.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+}
