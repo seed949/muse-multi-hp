@@ -1461,43 +1461,58 @@ class MainActivity : Activity() {
             "Belum ada config. Impor file .conf WireGuard dari layanan VPN " +
                 "pilihanmu, atau tempel teks config-nya."
         }
-        val items = mutableListOf<String>()
-        if (VpnManager.status == VpnManager.Status.TERHUBUNG ||
-            VpnManager.status == VpnManager.Status.MENYAMBUNG
-        ) {
-            items.add("Matikan VPN")
-        } else if (endpoint != null) {
-            items.add("Nyalakan VPN")
+        // v0.16.7: JANGAN gabung setMessage() + setItems() — di Android
+        // keduanya saling meniadakan, daftar aksi tidak pernah tampil
+        // (bug v0.16.6: dialog hanya punya tombol TUTUP). Dialog dibangun
+        // dengan tampilan sendiri: teks status + satu tombol per aksi.
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(4))
         }
-        items.add("Impor file config (.conf)")
-        items.add("Tempel teks config")
-        if (endpoint != null) items.add("Hapus config")
-        AlertDialog.Builder(this)
+        container.addView(TextView(this).apply {
+            text = "$statusText\n$configText\n\n" +
+                "VPN ini hanya untuk Muse Multi HP — aplikasi lain di HP " +
+                "tetap internet biasa. Semua slot keluar dari server yang " +
+                "sama. Proxy per slot tetap bisa dipakai bersamaan."
+            textSize = 14f
+        })
+        val dialog = AlertDialog.Builder(this)
             .setTitle("VPN aplikasi")
-            .setMessage(
-                "$statusText\n$configText\n\n" +
-                    "VPN ini hanya untuk Muse Multi HP — aplikasi lain di HP " +
-                    "tetap internet biasa. Semua slot keluar dari server yang " +
-                    "sama. Proxy per slot tetap bisa dipakai bersamaan.",
-            )
-            .setItems(items.toTypedArray()) { _, which ->
-                when (items[which]) {
-                    "Nyalakan VPN" -> startVpnWithPermission()
-                    "Matikan VPN" -> {
-                        VpnManager.stop(this)
-                        Toast.makeText(this, "VPN dimatikan", Toast.LENGTH_SHORT).show()
-                    }
-                    "Impor file config (.conf)" -> launchVpnConfigPicker()
-                    "Tempel teks config" -> showPasteVpnConfig()
-                    "Hapus config" -> {
-                        VpnManager.stop(this)
-                        VpnManager.deleteConfig(this)
-                        Toast.makeText(this, "Config VPN dihapus", Toast.LENGTH_SHORT).show()
+            .setView(ScrollView(this).apply { addView(container) })
+            .setNegativeButton("Tutup", null)
+            .create()
+        for (action in VpnDialogLogic.actions(VpnManager.status, endpoint != null)) {
+            container.addView(Button(this).apply {
+                text = action.label
+                isAllCaps = false
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(8) }
+                setOnClickListener {
+                    dialog.dismiss()
+                    when (action) {
+                        VpnDialogLogic.Action.NYALAKAN -> startVpnWithPermission()
+                        VpnDialogLogic.Action.MATIKAN -> {
+                            VpnManager.stop(this@MainActivity)
+                            Toast.makeText(
+                                this@MainActivity, "VPN dimatikan", Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                        VpnDialogLogic.Action.IMPOR_FILE -> launchVpnConfigPicker()
+                        VpnDialogLogic.Action.TEMPEL_TEKS -> showPasteVpnConfig()
+                        VpnDialogLogic.Action.HAPUS_CONFIG -> {
+                            VpnManager.stop(this@MainActivity)
+                            VpnManager.deleteConfig(this@MainActivity)
+                            Toast.makeText(
+                                this@MainActivity, "Config VPN dihapus", Toast.LENGTH_SHORT,
+                            ).show()
+                        }
                     }
                 }
-            }
-            .setNegativeButton("Tutup", null)
-            .show()
+            })
+        }
+        dialog.show()
     }
 
     private fun startVpnWithPermission() {
