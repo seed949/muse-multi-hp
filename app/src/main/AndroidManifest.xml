@@ -20,6 +20,12 @@
     <!-- v0.16: update dalam aplikasi. Seed tetap menekan Pasang di
          installer sistem; aplikasi tidak pernah memasang diam-diam. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- v0.16.6: VPN WireGuard di dalam aplikasi. Layanan VPN berjalan
+         sebagai foreground service supaya Android tidak mematikannya;
+         izin VPN-nya sendiri diminta lewat dialog sistem saat Seed
+         pertama menyalakan (VpnService.prepare). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <uses-feature
         android:name="android.hardware.camera"
@@ -178,6 +184,21 @@
             android:exported="false"
             android:process=":spaceDiskusiClaude"
             android:configChanges="orientation|screenSize|keyboardHidden" />
+        <!-- v0.16.6: layanan VPN WireGuard (library resmi). Hanya lalu
+             lintas paket aplikasi ini yang lewat VPN (IncludedApplications
+             disisipkan VpnLogic ke config imporan Seed). -->
+        <service
+            android:name="com.wireguard.android.backend.GoBackend$VpnService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="VPN WireGuard hanya untuk aplikasi ini" />
+        </service>
         <!-- FileProvider untuk foto jepretan kamera saat upload file. -->
         <provider
             android:name="androidx.core.content.FileProvider"
