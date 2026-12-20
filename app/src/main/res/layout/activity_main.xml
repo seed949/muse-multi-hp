@@ -276,6 +276,25 @@
                 android:text="Update"
                 android:textAllCaps="false" />
         </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginTop="8dp">
+
+            <Button
+                android:id="@+id/btn_vpn"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textSize="13sp"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:layout_width="0dp"
+                android:layout_height="46dp"
+                android:layout_weight="1"
+                android:text="VPN aplikasi"
+                android:textAllCaps="false" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- Dock melayang: pindah slot cepat, selalu di atas daftar. -->
