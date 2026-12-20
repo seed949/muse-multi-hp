@@ -42,7 +42,6 @@ object VpnManager {
         private set
 
     private var backend: GoBackend? = null
-    private val listeners = mutableListOf<(Status) -> Unit>()
 
     private val tunnel = object : Tunnel {
         override fun getName(): String = "muse-multi"
@@ -57,18 +56,8 @@ object VpnManager {
         }
     }
 
-    fun addListener(listener: (Status) -> Unit) {
-        synchronized(listeners) { listeners.add(listener) }
-    }
-
-    fun removeListener(listener: (Status) -> Unit) {
-        synchronized(listeners) { listeners.remove(listener) }
-    }
-
     private fun setStatus(next: Status) {
         status = next
-        val copy = synchronized(listeners) { listeners.toList() }
-        copy.forEach { it(next) }
     }
 
     // ---------- config tersimpan (terenkripsi) ----------
