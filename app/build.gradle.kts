@@ -11,8 +11,8 @@ android {
         applicationId = "com.dorry.multimuse"
         minSdk = 28
         targetSdk = 35
-        versionCode = 30
-        versionName = "0.16.5"
+        versionCode = 31
+        versionName = "0.16.6"
     }
 
     buildTypes {
@@ -24,6 +24,9 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // Library WireGuard memakai fitur Java 8+; desugaring wajib
+        // menurut README resminya.
+        isCoreLibraryDesugaringEnabled = true
     }
 
     kotlin {
@@ -42,6 +45,9 @@ dependencies {
     // untuk LockActivity; fragment-ktx menyediakannya tanpa AppCompat).
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.fragment:fragment-ktx:1.8.5")
+    // v0.16.6: VPN WireGuard di dalam aplikasi (library resmi, Apache-2.0).
+    implementation("com.wireguard.android:tunnel:1.0.20260102")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     testImplementation("junit:junit:4.13.2")
 }
 
