@@ -102,8 +102,20 @@ class SpaceAdapter(
         holder.url.setTextColor(mutedColor)
         holder.chevron.setTextColor(mutedColor)
         holder.drag.setTextColor(mutedColor)
-        holder.itemView.setOnClickListener { onOpen(space) }
-        holder.itemView.setOnLongClickListener { onLongPress(space); true }
+        // v0.16.9: tahan di mana pun pada kartu harus memunculkan menu.
+        // Listener dipasang di kartu DAN view anak non-pegangan, supaya
+        // sentuhan yang mendarat di avatar/nama/status tidak hilang.
+        // Pegangan ≡ dikecualikan: itu khusus geser urutan.
+        val click = View.OnClickListener { onOpen(space) }
+        val longClick = View.OnLongClickListener { onLongPress(space); true }
+        listOf<View>(
+            holder.itemView, holder.avatar, holder.icon, holder.name,
+            holder.status, holder.url, holder.chevron,
+        ).forEach { v ->
+            v.setOnClickListener(click)
+            v.setOnLongClickListener(longClick)
+            v.isLongClickable = true
+        }
         holder.drag.setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                 onDragStart?.invoke(holder)

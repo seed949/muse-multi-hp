@@ -188,6 +188,64 @@ object DownloadFix {
         if (done < 0) null else percentOf(done, total)
 }
 
+/**
+ * Penjaga unduhan berulang (v0.16.9, laporan Seed: keluar slot lalu
+ * masuk lagi memicu unduhan yang sama).
+ *
+ * Akar masalah: klik tautan unduh membuat WebView menavigasi ke URL
+ * file; doUpdateVisitedHistory menyimpan URL itu sebagai "halaman
+ * terakhir" slot. Saat slot dibuka lagi (proses dibuat ulang),
+ * halaman terakhir dimuat — URL file — dan DownloadListener terpicu
+ * lagi tanpa klik baru.
+ *
+ * Perbaikan: URL unduhan tidak pernah diingat sebagai halaman
+ * terakhir, halaman terakhir yang terlanjur berupa URL unduhan
+ * diganti home saat slot dibuka, dan unduhan sama dalam jendela
+ * singkat ditolak (klik ganda / pemicuan ulang), tapi unduh ulang
+ * sengaja setelah jeda wajar tetap boleh.
+ */
+object DownloadGuard {
+    private val fileExtensions = setOf(
+        "apk", "zip", "rar", "7z", "tar", "gz", "pdf", "mp4", "mov",
+        "mkv", "webm", "mp3", "wav", "ogg", "png", "jpg", "jpeg",
+        "gif", "webp", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+        "txt", "csv", "json", "bin", "exe", "dmg",
+    )
+
+    /** URL ini file unduhan, bukan halaman yang layak diingat/dibuka ulang. */
+    fun isLikelyDownloadUrl(url: String?): Boolean {
+        val u = url?.trim()?.lowercase() ?: return false
+        if (u.isEmpty()) return false
+        if (u.startsWith("blob:") || u.startsWith("data:")) return true
+        val path = u.substringBefore('?').substringBefore('#')
+        if (path.contains("/download")) return true
+        val ext = path.substringAfterLast('.', "")
+        return ext in fileExtensions
+    }
+
+    /** Halaman terakhir hanya diingat bila bukan URL unduhan. */
+    fun shouldRememberAsLastPage(url: String?): Boolean =
+        !url.isNullOrBlank() &&
+            (url.startsWith("http://") || url.startsWith("https://")) &&
+            !isLikelyDownloadUrl(url)
+}
+
+/** Tolak unduhan kunci sama yang terpicu ulang dalam jendela singkat. */
+class RecentDownloads(private val windowMs: Long = 15_000L) {
+    private val lastStartByKey = mutableMapOf<String, Long>()
+
+    @Synchronized
+    fun shouldStart(key: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val last = lastStartByKey[key]
+        if (last != null && nowMs - last in 0 until windowMs) return false
+        lastStartByKey[key] = nowMs
+        // Buang catatan lama supaya peta tidak tumbuh terus.
+        lastStartByKey.entries.removeAll { nowMs - it.value >= windowMs }
+        lastStartByKey[key] = nowMs
+        return true
+    }
+}
+
 /** Kegagalan unduhan dengan kode HTTP bila ada (untuk keputusan retry). */
 class DownloadException(message: String, val httpCode: Int? = null) : Exception(message)
 

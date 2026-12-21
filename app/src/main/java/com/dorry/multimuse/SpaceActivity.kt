@@ -121,6 +121,9 @@ open class SpaceActivity : Activity() {
 
     /** Sesi unduhan bergenerasi (v0.16.1): Batal langsung menghilangkan bar. */
     private val downloadSession = DownloadSession()
+
+    /** Penjaga unduhan berulang v0.16.9: tolak pemicuan ulang singkat. */
+    private val recentDownloads = RecentDownloads()
     private lateinit var downloadBar: View
     private lateinit var downloadText: TextView
     private lateinit var downloadProgress: ProgressBar
@@ -291,8 +294,16 @@ open class SpaceActivity : Activity() {
         // v2 — tautan dari aplikasi lain (EXTRA_OPEN_URL) menang atas
         // halaman terakhir: Space ini dibuka memang untuk tautan itu.
         val openUrl = intent.getStringExtra(EXTRA_OPEN_URL)?.takeIf { isWebUrl(it) }
-        lastUrl = openUrl ?: (SpaceStore.loadLastUrl(this, slot) ?: space.homeUrl)
-        if (openUrl != null) SpaceStore.saveLastUrl(this, slot, openUrl)
+        val savedUrl = SpaceStore.loadLastUrl(this, slot)
+        // v0.16.9: halaman terakhir yang terlanjur URL unduhan (versi
+        // lama menyimpannya) jangan dimuat — itu mengunduh lagi tanpa
+        // klik. Kembali ke home dan perbaiki simpanannya.
+        lastUrl = openUrl ?: savedUrl?.takeIf {
+            DownloadGuard.shouldRememberAsLastPage(it)
+        } ?: space.homeUrl
+        if (openUrl != null || lastUrl != savedUrl) {
+            SpaceStore.saveLastUrl(this, slot, lastUrl)
+        }
         webView = createWebView()
         // Proxy dipasang SEBELUM halaman pertama dimuat (proses slot ini saja).
         applyProxyThen { webView.loadUrl(lastUrl) }
@@ -426,7 +437,13 @@ open class SpaceActivity : Activity() {
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                 // Ingat halaman terakhir (termasuk navigasi di dalam chat) —
                 // dipakai saat buka ulang Space setelah prosesnya mati.
-                if (!url.isNullOrBlank()) {
+                // v0.16.9: URL unduhan TIDAK diingat — klik unduh menavigasi
+                // ke URL file, dan menyimpannya membuat slot mengunduh lagi
+                // sendiri saat dibuka ulang. Halaman sebelum unduh tetap
+                // jadi halaman terakhir.
+                if (!url.isNullOrBlank() &&
+                    DownloadGuard.shouldRememberAsLastPage(url)
+                ) {
                     lastUrl = url
                     SpaceStore.saveLastUrl(this@SpaceActivity, slot, url)
                     if (isMuseHost(url)) lastMuseUrl = url
@@ -794,6 +811,9 @@ open class SpaceActivity : Activity() {
     inner class DownloadBridge {
         @JavascriptInterface
         fun saveBase64(fileName: String, mimeType: String, base64: String) {
+            // Penjaga yang sama: penyerahan file sama berulang dalam
+            // jendela singkat (halaman dimuat ulang) tidak disimpan lagi.
+            if (!recentDownloads.shouldStart("file:$fileName")) return
             runOnUiThread { startBase64Download(fileName, mimeType, base64) }
         }
 
@@ -1141,6 +1161,21 @@ open class SpaceActivity : Activity() {
 
     private fun startDownload(url: String, userAgent: String, contentDisposition: String, mimeType: String) {
         val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+        // v0.16.9: unduhan sama yang terpicu ulang dalam jendela singkat
+        // (klik ganda / halaman dimuat ulang) ditolak; unduh ulang
+        // sengaja setelah jeda wajar tetap boleh. Blob/data URL unik
+        // tiap klik, jadi kuncinya nama file.
+        val dedupeKey = if (url.startsWith("blob:") || url.startsWith("data:")) {
+            "file:$fileName"
+        } else {
+            url
+        }
+        if (!recentDownloads.shouldStart(dedupeKey)) return
+        // URL unduhan jangan jadi halaman terakhir slot ini.
+        if (lastUrl == url) {
+            lastUrl = lastMuseUrl.ifEmpty { space.homeUrl }
+            SpaceStore.saveLastUrl(this, slot, lastUrl)
+        }
         when {
             url.startsWith("blob:") -> {
                 // Minta halaman membaca blob-nya sendiri dan mengirimnya

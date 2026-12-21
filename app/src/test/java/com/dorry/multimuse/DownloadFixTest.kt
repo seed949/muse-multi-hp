@@ -115,4 +115,45 @@ class DownloadFixTest {
         assertEquals(100, DownloadFix.percentOf(200, 100))
         assertNull(DownloadFix.percentOfOrNull(-1, 100))
     }
+
+    // ---- Penjaga unduhan berulang v0.16.9 ----
+    @Test fun downloadUrlsNotRememberedAsLastPage() {
+        assertTrue(DownloadGuard.isLikelyDownloadUrl("blob:https://muse.ai/abc"))
+        assertTrue(DownloadGuard.isLikelyDownloadUrl("data:video/mp4;base64,AAAA"))
+        assertTrue(
+            DownloadGuard.isLikelyDownloadUrl(
+                "https://cdn.example.com/files/video.mp4?sig=xyz",
+            ),
+        )
+        assertTrue(
+            DownloadGuard.isLikelyDownloadUrl(
+                "https://muse.ai/api/attachments/123/download",
+            ),
+        )
+        assertFalse(
+            DownloadGuard.shouldRememberAsLastPage(
+                "https://cdn.example.com/files/video.mp4",
+            ),
+        )
+    }
+
+    @Test fun chatPagesRememberedAsLastPage() {
+        assertTrue(
+            DownloadGuard.shouldRememberAsLastPage("https://muse.ai/chat/abc-123"),
+        )
+        assertTrue(DownloadGuard.shouldRememberAsLastPage("https://muse.ai/"))
+        assertFalse(DownloadGuard.shouldRememberAsLastPage(null))
+        assertFalse(DownloadGuard.shouldRememberAsLastPage(""))
+    }
+
+    @Test fun recentDownloadDedupeWindow() {
+        val guard = RecentDownloads(windowMs = 15_000)
+        assertTrue(guard.shouldStart("https://x/file.mp4", nowMs = 1_000))
+        // Terpicu ulang 2 detik kemudian: ditolak.
+        assertFalse(guard.shouldStart("https://x/file.mp4", nowMs = 3_000))
+        // File lain tetap boleh.
+        assertTrue(guard.shouldStart("https://x/lain.mp4", nowMs = 3_000))
+        // Unduh ulang sengaja setelah jeda wajar: boleh.
+        assertTrue(guard.shouldStart("https://x/file.mp4", nowMs = 20_000))
+    }
 }

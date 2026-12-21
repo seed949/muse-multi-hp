@@ -559,7 +559,7 @@ class MainActivity : Activity() {
             textSize = 20f
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0xFF5865F2.toInt())
+                setColor(0xFF6B6FA8.toInt())
             }
             contentDescription = "Diskusi Discord"
             setOnClickListener { openDiscord() }
@@ -636,7 +636,7 @@ class MainActivity : Activity() {
         // Ikon status/navigation bar gelap di tema terang, terang di gelap.
         SystemBars.paint(
             this,
-            if (dark) 0xFF17131C.toInt() else 0xFFFFF1F6.toInt(),
+            if (dark) 0xFF17131C.toInt() else 0xFFFDF8F6.toInt(),
             lightIcons = !dark,
         )
         wallpaper.visibility = View.GONE
@@ -646,7 +646,7 @@ class MainActivity : Activity() {
             DashboardTheme.LIGHT -> root.setBackgroundColor(0xFFF7F7F9.toInt())
             DashboardTheme.DARK -> root.setBackgroundColor(0xFF17131C.toInt())
             DashboardTheme.CUSTOM -> {
-                root.setBackgroundColor(0xFFFFF1F6.toInt())
+                root.setBackgroundColor(0xFFFDF8F6.toInt())
                 val uri = DashboardPrefs.wallpaperUri(this)
                 if (uri != null) {
                     try {
@@ -660,8 +660,8 @@ class MainActivity : Activity() {
                 }
             }
         }
-        val titleColor = if (dark) 0xFFF6EEF4.toInt() else 0xFF241722.toInt()
-        val mutedColor = if (dark) 0xFFB9A6B8.toInt() else 0xFF7A6472.toInt()
+        val titleColor = if (dark) 0xFFF6EEF4.toInt() else 0xFF2B2326.toInt()
+        val mutedColor = if (dark) 0xFFB9A6B8.toInt() else 0xFF8A7A7E.toInt()
         val cardColor = if (dark) 0xFF241D2B.toInt() else 0xFFFFFFFF.toInt()
         title.setTextColor(titleColor)
         subtitle.setTextColor(mutedColor)
@@ -672,7 +672,7 @@ class MainActivity : Activity() {
             setColor(cardColor)
         } else Metallic.card(dp(16).toFloat())
         findViewById<TextView>(R.id.summary_title).setTextColor(
-            if (dark) 0xFFF48FB1.toInt() else 0xFFD81B60.toInt(),
+            if (dark) 0xFFD9A0AE.toInt() else 0xFFA84A63.toInt(),
         )
         findViewById<TextView>(R.id.tools_label).setTextColor(mutedColor)
         findViewById<EditText>(R.id.search_box).apply {
@@ -695,7 +695,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             elevation = dp(2).toFloat()
         }
-        styleButton(R.id.btn_diskusi, 0xFF5865F2.toInt(), Color.WHITE)
+        styleButton(R.id.btn_diskusi, 0xFF6B6FA8.toInt(), Color.WHITE)
         listOf(
             R.id.btn_theme, R.id.btn_lock_settings, R.id.btn_backup,
             R.id.btn_restore, R.id.btn_download_dir,
@@ -711,7 +711,7 @@ class MainActivity : Activity() {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(14).toFloat()
                 setColor(bg)
-                setStroke(dp(1), 0x26E84A8A)
+                setStroke(dp(1), 0x33B98A92)
             }
             setTextColor(fg)
             elevation = dp(1).toFloat()
@@ -899,6 +899,12 @@ class MainActivity : Activity() {
         val helper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
             ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0,
         ) {
+            // v0.16.9: bawaan SimpleCallback memulai drag saat tahan
+            // lama di mana pun pada kartu — itu merebut gestur dari
+            // menu tahan-lama, makanya menu kadang tidak muncul.
+            // Drag hanya lewat pegangan ≡ (startDrag manual).
+            override fun isLongPressDragEnabled(): Boolean = false
+
             override fun onMove(
                 rv: RecyclerView,
                 vh: RecyclerView.ViewHolder,
