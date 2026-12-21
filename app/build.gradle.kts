@@ -117,19 +117,25 @@ val generateLauncherIcons = tasks.register("generateLauncherIcons") {
             m.invoke(g, hintKey, hintValue)
         }
         val imageIoCls = cls("javax.imageio.ImageIO")
-        fun writePng(img: Any, file: java.io.File) {
+        fun writePng(img: Any, file: Any) {
             val m = imageIoCls.getMethod(
                 "write", cls("java.awt.image.RenderedImage"),
-                String::class.java, java.io.File::class.java
+                String::class.java, cls("java.io.File")
             )
             m.invoke(null, img, "png", file)
         }
 
-        val pngBytes = java.util.Base64.getMimeDecoder()
-            .decode(sourceB64.readText())
+        val decoder = cls("java.util.Base64")
+            .getMethod("getMimeDecoder").invoke(null)
+        val pngBytes = decoder.javaClass
+            .getMethod("decode", String::class.java)
+            .invoke(decoder, sourceB64.readText()) as ByteArray
+        val byteStream = cls("java.io.ByteArrayInputStream")
+            .getConstructor(ByteArray::class.java)
+            .newInstance(pngBytes)
         val master: Any = imageIoCls
-            .getMethod("read", java.io.InputStream::class.java)
-            .invoke(null, java.io.ByteArrayInputStream(pngBytes))!!
+            .getMethod("read", cls("java.io.InputStream"))
+            .invoke(null, byteStream)!!
         val masterWidth = master.call("getWidth") as Int
         // Crop maskot: x mulai 9,25%, sisi 81,5% dari gambar sumber.
         val side = (masterWidth * 0.815).toInt()
@@ -156,8 +162,11 @@ val generateLauncherIcons = tasks.register("generateLauncherIcons") {
         val bgB = bg.call("getBlue") as Int
         for (y in 0 until n) {
             for (x in 0 until n) {
+                val dx = x - n / 2
+                val dy = y - n / 2
                 val d = maxOf(
-                    kotlin.math.abs(x - n / 2), kotlin.math.abs(y - n / 2)
+                    if (dx < 0) -dx else dx,
+                    if (dy < 0) -dy else dy
                 ).toDouble() / (n / 2)
                 val a = when {
                     d < 0.78 -> 1.0
@@ -217,19 +226,19 @@ val generateLauncherIcons = tasks.register("generateLauncherIcons") {
             "xxhdpi" to 3.0, "xxxhdpi" to 4.0
         )
         for ((name, factor) in densities) {
-            val dir = java.io.File(resDir, "mipmap-$name")
+            val dir = resDir.resolve("mipmap-$name")
             dir.mkdirs()
             writePng(
                 resize(legacy, (48 * factor).toInt(), false),
-                java.io.File(dir, "ic_launcher.png")
+                dir.resolve("ic_launcher.png")
             )
             writePng(
                 resize(legacy, (48 * factor).toInt(), true),
-                java.io.File(dir, "ic_launcher_round.png")
+                dir.resolve("ic_launcher_round.png")
             )
             writePng(
                 resize(composed, (108 * factor).toInt(), false),
-                java.io.File(dir, "ic_launcher_foreground.png")
+                dir.resolve("ic_launcher_foreground.png")
             )
         }
     }
