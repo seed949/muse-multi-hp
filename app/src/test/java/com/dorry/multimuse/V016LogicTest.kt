@@ -19,6 +19,34 @@ class V016LogicTest {
         assertEquals(70, q?.percentLeft)
     }
 
+    // Format nyata panel Usage muse.ai: persen sebelum kata used.
+    @Test fun quotaPercentUsedPanelFormat() {
+        val q = QuotaLogic.parse("Usage\n5% used\nWeekly limit resets on Oct 5")
+        assertEquals(95, q?.percentLeft)
+        assertTrue(q!!.resetText.contains("Oct 5"))
+    }
+
+    @Test fun quotaPercentOfWeeklyLimitUsed() {
+        assertEquals(
+            88,
+            QuotaLogic.parse("12% of your weekly limit used")?.percentLeft,
+        )
+        assertEquals(100, QuotaLogic.parse("0% used")?.percentLeft)
+        assertEquals(0, QuotaLogic.parse("100% used")?.percentLeft)
+    }
+
+    @Test fun quotaPercentUsedIndonesian() {
+        assertEquals(60, QuotaLogic.parse("40% terpakai minggu ini")?.percentLeft)
+        assertEquals(75, QuotaLogic.parse("25% dipakai")?.percentLeft)
+    }
+
+    @Test fun quotaPercentWithoutContextIsNull() {
+        assertNull(QuotaLogic.parse("Zoom 100%"))
+        assertNull(QuotaLogic.parse("Kemajuan unduhan 50%"))
+        assertNull(QuotaLogic.parse("Battery 20% used"))
+        assertNull(QuotaLogic.parse("Baterai tersisa 20% left"))
+    }
+
     @Test fun quotaUnknownIsNull() {
         assertNull(QuotaLogic.parse("Halo, ada yang bisa dibantu?"))
         assertNull(QuotaLogic.parse(""))

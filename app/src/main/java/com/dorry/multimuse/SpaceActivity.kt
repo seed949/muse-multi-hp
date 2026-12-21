@@ -183,13 +183,27 @@ open class SpaceActivity : Activity() {
                 ".length}catch(e){return -1}})()"
 
         /**
-         * Probe teks halaman v0.16 (kuota + panel tugas): ambil teks yang
-         * TERLIHAT saja, potong 20000 karakter. Parser di Kotlin yang
-         * memutuskan angka; tidak ada sinyal = belum terbaca.
+         * Probe teks halaman v0.16.9 (kuota + panel tugas), BACA-SAJA:
+         * teks terlihat + textContent dialog (panel Settings/Usage bisa
+         * tersembunyi di DOM walau tidak tampil) + aria-label yang
+         * menyebut usage/kuota/persen. Tidak mengklik apa pun, tidak
+         * membuka Settings sendiri. Potong 30000 karakter; parser di
+         * Kotlin yang memutuskan angka, tidak yakin = belum terbaca.
          */
         private const val JS_TEXT_PROBE =
-            "(function(){try{return (document.body?document.body.innerText:'')" +
-                ".substring(0,20000)}catch(e){return ''}})()"
+            "(function(){try{var out=[];" +
+                "if(document.body)out.push(document.body.innerText||'');" +
+                "var els=document.querySelectorAll(" +
+                "'[role=\"dialog\"],[role=\"alertdialog\"],dialog,[aria-modal=\"true\"]');" +
+                "for(var i=0;i<els.length&&i<8;i++){" +
+                "var tx=els[i].textContent||'';if(tx)out.push(tx)}" +
+                "var lab=document.querySelectorAll('[aria-label]');var c=0;" +
+                "for(var j=0;j<lab.length&&c<40;j++){" +
+                "var a=lab[j].getAttribute('aria-label')||'';" +
+                "if(/usage|quota|weekly|limit|kuota|%/.test(a.toLowerCase()))" +
+                "{out.push(a);c++}}" +
+                "return out.join('\\n').substring(0,30000)" +
+                "}catch(e){return ''}})()"
 
         /** Extra intent: URL web yang harus dimuat saat Space dibuka
          *  (v2 — tautan dari aplikasi lain via OpenLinkActivity).
