@@ -1,3 +1,8 @@
+import Color
+import RenderingHints
+import Ellipse2D
+import BufferedImage
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -68,30 +73,30 @@ val generateLauncherIcons = tasks.register("generateLauncherIcons") {
     inputs.file(sourceB64)
     outputs.dir(resDir)
     doLast {
-        val pngBytes = java.util.Base64.getMimeDecoder()
+        val pngBytes = Base64.getMimeDecoder()
             .decode(sourceB64.readText())
-        val master = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(pngBytes))
+        val master = ImageIO.read(ByteArrayInputStream(pngBytes))
         // Crop maskot: x mulai 9,25%, sisi 81,5% dari gambar sumber.
         val side = (master.width * 0.815).toInt()
         val crop = master.getSubimage((master.width * 0.0925).toInt(), 0, side, side)
         // Komposisi foreground adaptive 1024px.
         val canvas = 1024
-        val composed = java.awt.image.BufferedImage(
-            canvas, canvas, java.awt.image.BufferedImage.TYPE_INT_RGB
+        val composed = BufferedImage(
+            canvas, canvas, BufferedImage.TYPE_INT_RGB
         )
-        val bg = java.awt.Color(0x36, 0x0E, 0x31)
+        val bg = Color(0x36, 0x0E, 0x31)
         val g0 = composed.createGraphics()
         g0.color = bg
         g0.fillRect(0, 0, canvas, canvas)
         g0.dispose()
         val n = (canvas * 0.68).toInt()
-        val scaled = java.awt.image.BufferedImage(
-            n, n, java.awt.image.BufferedImage.TYPE_INT_RGB
+        val scaled = BufferedImage(
+            n, n, BufferedImage.TYPE_INT_RGB
         )
         val g1 = scaled.createGraphics()
         g1.setRenderingHint(
-            java.awt.RenderingHints.KEY_INTERPOLATION,
-            java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC
+            RenderingHints.KEY_INTERPOLATION,
+            RenderingHints.VALUE_INTERPOLATION_BICUBIC
         )
         g1.drawImage(crop, 0, 0, n, n, null)
         g1.dispose()
@@ -107,41 +112,41 @@ val generateLauncherIcons = tasks.register("generateLauncherIcons") {
                     else -> 1.0 - (d - 0.78) / 0.22
                 }
                 if (a <= 0.0) continue
-                val fg = java.awt.Color(scaled.getRGB(x, y))
+                val fg = Color(scaled.getRGB(x, y))
                 val r = (fg.red * a + bg.red * (1 - a)).toInt()
                 val gg = (fg.green * a + bg.green * (1 - a)).toInt()
                 val b = (fg.blue * a + bg.blue * (1 - a)).toInt()
-                composed.setRGB(off + x, off + y, java.awt.Color(r, gg, b).rgb)
+                composed.setRGB(off + x, off + y, Color(r, gg, b).rgb)
             }
         }
         // Legacy: viewport tengah 72/108 dari komposisi yang sama.
         val view = (canvas * 72 / 108)
         val legacy = composed.getSubimage((canvas - view) / 2, (canvas - view) / 2, view, view)
-        fun resize(src: java.awt.image.BufferedImage, size: Int, round: Boolean): java.awt.image.BufferedImage {
+        fun resize(src: BufferedImage, size: Int, round: Boolean): BufferedImage {
             val ss = if (round) 4 else 1
-            val big = java.awt.image.BufferedImage(
-                size * ss, size * ss, java.awt.image.BufferedImage.TYPE_INT_ARGB
+            val big = BufferedImage(
+                size * ss, size * ss, BufferedImage.TYPE_INT_ARGB
             )
             val g = big.createGraphics()
             g.setRenderingHint(
-                java.awt.RenderingHints.KEY_INTERPOLATION,
-                java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC
+                RenderingHints.KEY_INTERPOLATION,
+                RenderingHints.VALUE_INTERPOLATION_BICUBIC
             )
             if (round) {
-                g.clip = java.awt.geom.Ellipse2D.Double(
+                g.clip = Ellipse2D.Double(
                     0.0, 0.0, (size * ss).toDouble(), (size * ss).toDouble()
                 )
             }
             g.drawImage(src, 0, 0, size * ss, size * ss, null)
             g.dispose()
             if (ss == 1) return big
-            val out = java.awt.image.BufferedImage(
-                size, size, java.awt.image.BufferedImage.TYPE_INT_ARGB
+            val out = BufferedImage(
+                size, size, BufferedImage.TYPE_INT_ARGB
             )
             val g2 = out.createGraphics()
             g2.setRenderingHint(
-                java.awt.RenderingHints.KEY_INTERPOLATION,
-                java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC
+                RenderingHints.KEY_INTERPOLATION,
+                RenderingHints.VALUE_INTERPOLATION_BICUBIC
             )
             g2.drawImage(big, 0, 0, size, size, null)
             g2.dispose()
@@ -152,19 +157,19 @@ val generateLauncherIcons = tasks.register("generateLauncherIcons") {
             "xxhdpi" to 3.0, "xxxhdpi" to 4.0
         )
         for ((name, factor) in densities) {
-            val dir = java.io.File(resDir, "mipmap-$name")
+            val dir = File(resDir, "mipmap-$name")
             dir.mkdirs()
-            javax.imageio.ImageIO.write(
+            ImageIO.write(
                 resize(legacy, (48 * factor).toInt(), false),
-                "png", java.io.File(dir, "ic_launcher.png")
+                "png", File(dir, "ic_launcher.png")
             )
-            javax.imageio.ImageIO.write(
+            ImageIO.write(
                 resize(legacy, (48 * factor).toInt(), true),
-                "png", java.io.File(dir, "ic_launcher_round.png")
+                "png", File(dir, "ic_launcher_round.png")
             )
-            javax.imageio.ImageIO.write(
+            ImageIO.write(
                 resize(composed, (108 * factor).toInt(), false),
-                "png", java.io.File(dir, "ic_launcher_foreground.png")
+                "png", File(dir, "ic_launcher_foreground.png")
             )
         }
     }
