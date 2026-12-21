@@ -331,7 +331,7 @@ class MainActivity : Activity() {
     // Minta izin notifikasi (Android 13+) — SEKALI saja, dengan penjelasan
     // dulu, saat pertama kali dashboard dibuka setelah update ini. Kalau
     // Seed menolak, tidak ditanya lagi (bisa diaktifkan sendiri di
-    // Pengaturan HP → Aplikasi → Muse Multi HP → Notifikasi). Penonton
+    // Pengaturan HP → Aplikasi → Multy Seed → Notifikasi). Penonton
     // notifikasi (SpaceNotifier + watcher di SpaceActivity) diam saja kalau
     // izin tidak diberikan — tidak ada nagging.
 
@@ -2004,7 +2004,7 @@ class MainActivity : Activity() {
         }
         container.addView(TextView(this).apply {
             text = "$statusText\n$configText\n\n" +
-                "VPN ini hanya untuk Muse Multi HP — aplikasi lain di HP " +
+                "VPN ini hanya untuk Multy Seed — aplikasi lain di HP " +
                 "tetap internet biasa. Semua slot keluar dari server yang " +
                 "sama. Proxy per slot tetap bisa dipakai bersamaan."
             textSize = 14f

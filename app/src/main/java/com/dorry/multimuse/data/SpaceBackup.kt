@@ -34,7 +34,9 @@ import java.util.UUID
  */
 object SpaceBackup {
     const val BACKUP_VERSION = 2
-    const val BACKUP_APP = "Muse Multi HP"
+    const val BACKUP_APP = "Multy Seed"
+    /** Nama lama sebelum v0.17 — backup lama tetap bisa dipulihkan. */
+    const val BACKUP_APP_LEGACY = "Muse Multi HP"
     const val DEFAULT_FILE_NAME = "muse-multi-backup.json"
 
     /** File backup tidak bisa dipakai — pesan sudah dalam bahasa Indonesia. */
@@ -84,8 +86,10 @@ object SpaceBackup {
         } catch (e: Exception) {
             throw BackupException("File bukan JSON yang valid.")
         }
-        if (root.has("app") && root.optString("app") != BACKUP_APP) {
-            throw BackupException("File ini bukan backup Muse Multi HP.")
+        if (root.has("app") && root.optString("app") !in
+            setOf(BACKUP_APP, BACKUP_APP_LEGACY)
+        ) {
+            throw BackupException("File ini bukan backup Multy Seed.")
         }
         if (root.has("version") && root.optInt("version", BACKUP_VERSION) !in 1..BACKUP_VERSION) {
             throw BackupException(

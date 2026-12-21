@@ -29,7 +29,7 @@ class ToolbarLayoutTest {
         val topbar = xml.substringAfter("@+id/space_topbar")
             .substringBefore(">")
         assertTrue("tinggi bilah harus tetap (dp), bukan wrap_content",
-            topbar.contains("android:layout_height=\"56dp\""))
+            topbar.contains("android:layout_height=\"54dp\""))
     }
 
     @Test
@@ -52,6 +52,12 @@ class ToolbarLayoutTest {
             assertTrue("$id harus 0dp+weight", btn.contains("android:layout_width=\"0dp\"")
                 && btn.contains("android:layout_weight="))
         }
+    }
+
+    @Test
+    fun `grup zoom menyatu satu pil v0_17`() {
+        val xml = layout()
+        assertTrue(xml.contains("@+id/zoom_group"))
     }
 
     @Test

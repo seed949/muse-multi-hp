@@ -125,7 +125,7 @@ class LockActivity : FragmentActivity() {
         root.addView(icon)
 
         val title = TextView(this).apply {
-            text = "Muse Multi HP"
+            text = "Multy Seed"
             textSize = 22f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
@@ -329,7 +329,7 @@ class LockActivity : FragmentActivity() {
             },
         )
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Buka kunci Muse Multi HP")
+            .setTitle("Buka kunci Multy Seed")
             .setSubtitle("Pakai sidik jari atau wajah")
             .setNegativeButtonText("Pakai PIN")
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)

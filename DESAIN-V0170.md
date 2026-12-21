@@ -166,3 +166,15 @@ Bila clipboard kosong, muncul pesan "Clipboard tidak berisi gambar".
   (− persen +), Muse pil plum. Nama slot satu baris + titik warna.
 - Bar unduhan kartu lembut membulat; tombol Balik ke Muse pil rose.
 - Semua fungsi dan ID lama tetap ada, tidak ada yang dikurangi.
+
+## 11. Nama aplikasi: Multy Seed
+
+Nama tampil diganti jadi **Multy Seed** (label layar utama, judul
+dashboard, layar kunci, teks dialog). Yang TIDAK berubah:
+applicationId/package, nama repo, tanda tangan — update menimpa dan
+data slot tetap aman. Backup baru menulis nama Multy Seed; backup
+lama bernama Muse Multi HP tetap bisa dipulihkan. Nama file APK
+release masih pola workflow lama (Muse-Multi-HP-x.y.z.apk) kecuali
+diubah saat release; usulan nama baru: Multy-Seed-0.17.0.apk.
+Logo final menunggu pilihan Seed dari 8 pilihan; ikon plum di atas
+adalah keadaan sementara sampai pilihan datang.
