@@ -56,10 +56,10 @@ class SpaceAdapter(
         val space = spaces[position]
         val density = holder.itemView.resources.displayMetrics.density
         holder.itemView.background = if (metallicCards) {
-            Metallic.card(22f * density)
+            Metallic.card(18f * density)
         } else GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 22f * density
+            cornerRadius = 18f * density
             setColor(cardColor)
         }
         val bitmap = AvatarStore.load(holder.itemView.context, space.avatarFile)
@@ -98,6 +98,7 @@ class SpaceAdapter(
         val badge = BadgeLogic.label(unread(space))
         holder.url.text = QuotaLogic.label(quota(space)) +
             (if (badge.isNotEmpty()) "  $badge" else "")
+        holder.status.setTextColor(mutedColor)
         holder.url.setTextColor(mutedColor)
         holder.chevron.setTextColor(mutedColor)
         holder.drag.setTextColor(mutedColor)

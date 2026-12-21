@@ -1,34 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Kartu slot v0.16.8-rapi: lebih ringkas & seragam — avatar 48dp,
+     nama 16sp satu baris, status + kuota 12sp satu baris masing-masing. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/space_card"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="horizontal"
-    android:padding="16dp"
-    android:layout_marginBottom="12dp"
-    android:elevation="3dp"
+    android:paddingStart="12dp"
+    android:paddingEnd="8dp"
+    android:paddingTop="10dp"
+    android:paddingBottom="10dp"
+    android:layout_marginBottom="8dp"
+    android:elevation="2dp"
     android:background="#FFFFFFFF"
     android:gravity="center_vertical">
 
     <FrameLayout
-        android:layout_width="56dp"
-        android:layout_height="56dp">
+        android:layout_width="48dp"
+        android:layout_height="48dp">
 
         <ImageView
             android:id="@+id/space_avatar"
-            android:layout_width="56dp"
-            android:layout_height="56dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:scaleType="centerCrop"
             android:visibility="gone"
             android:contentDescription="@null" />
 
         <TextView
             android:id="@+id/space_icon"
-            android:layout_width="56dp"
-            android:layout_height="56dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:gravity="center"
             android:textColor="#FFFFFFFF"
-            android:textSize="24sp"
+            android:textSize="20sp"
             android:textStyle="bold" />
     </FrameLayout>
 
@@ -36,41 +41,50 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:layout_marginStart="14dp"
+        android:layout_marginStart="12dp"
         android:orientation="vertical">
 
         <TextView
             android:id="@+id/space_name"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textSize="18sp"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:textSize="16sp"
             android:textStyle="bold"
             android:textColor="#FF241722" />
 
         <TextView
             android:id="@+id/space_status"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
-            android:textSize="13sp"
-            android:textColor="#FFE84A8A" />
+            android:layout_marginTop="2dp"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:textSize="12sp"
+            android:textColor="#FF7A6472" />
 
         <TextView
             android:id="@+id/space_url"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:textSize="13sp"
-            android:textColor="#FF7A6472" />
+            android:layout_marginTop="1dp"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:textSize="12sp"
+            android:textColor="#FF9A8291" />
     </LinearLayout>
 
     <TextView
         android:id="@+id/space_drag"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:padding="8dp"
+        android:paddingStart="6dp"
+        android:paddingEnd="2dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
         android:text="≡"
-        android:textSize="22sp"
+        android:textSize="20sp"
         android:textColor="#FFC9A7B8"
         android:contentDescription="Geser untuk mengubah urutan" />
 
@@ -78,7 +92,8 @@
         android:id="@+id/space_chevron"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:paddingEnd="4dp"
         android:text="›"
-        android:textSize="30sp"
+        android:textSize="26sp"
         android:textColor="#FFC9A7B8" />
 </LinearLayout>

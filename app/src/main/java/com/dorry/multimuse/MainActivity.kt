@@ -141,11 +141,11 @@ class MainActivity : Activity() {
         val dockScroll = findViewById<HorizontalScrollView>(R.id.dock_scroll)
         SystemBars.onInsets(findViewById(R.id.root)) { top, bottom ->
             content.setPadding(
-                content.paddingLeft, dp(18) + top,
-                content.paddingRight, dp(104) + bottom,
+                content.paddingLeft, dp(16) + top,
+                content.paddingRight, dp(96) + bottom,
             )
             val lp = dockScroll.layoutParams as FrameLayout.LayoutParams
-            lp.bottomMargin = dp(18) + bottom
+            lp.bottomMargin = dp(14) + bottom
             dockScroll.layoutParams = lp
         }
     }
@@ -229,7 +229,7 @@ class MainActivity : Activity() {
         buildDock()
         applyTheme()
         findViewById<Button>(R.id.btn_lock_settings).text =
-            if (LockStore.isEnabled(this)) "Kunci: Aktif" else "Kunci: Nonaktif"
+            if (LockStore.isEnabled(this)) "🔒\nKunci: Aktif" else "🔓\nKunci: Mati"
         Shortcuts.refresh(this)
     }
 
@@ -668,15 +668,19 @@ class MainActivity : Activity() {
         summaryText.setTextColor(titleColor)
         summaryCard.background = if (dark) GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(22).toFloat()
+            cornerRadius = dp(16).toFloat()
             setColor(cardColor)
-        } else Metallic.card(dp(22).toFloat())
+        } else Metallic.card(dp(16).toFloat())
+        findViewById<TextView>(R.id.summary_title).setTextColor(
+            if (dark) 0xFFF48FB1.toInt() else 0xFFD81B60.toInt(),
+        )
+        findViewById<TextView>(R.id.tools_label).setTextColor(mutedColor)
         findViewById<EditText>(R.id.search_box).apply {
             background = if (dark) GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(16).toFloat()
+                cornerRadius = dp(14).toFloat()
                 setColor(cardColor)
-            } else Metallic.card(dp(16).toFloat())
+            } else Metallic.card(dp(14).toFloat())
             setTextColor(titleColor)
             setHintTextColor(mutedColor)
         }
@@ -687,7 +691,7 @@ class MainActivity : Activity() {
         adapter.notifyDataSetChanged()
         // Tombol utama pink metalik, sisanya kartu lembut.
         findViewById<Button>(R.id.btn_add_space).apply {
-            background = Metallic.primaryButton(dp(16).toFloat())
+            background = Metallic.primaryButton(dp(14).toFloat())
             setTextColor(Color.WHITE)
             elevation = dp(2).toFloat()
         }
@@ -695,6 +699,8 @@ class MainActivity : Activity() {
         listOf(
             R.id.btn_theme, R.id.btn_lock_settings, R.id.btn_backup,
             R.id.btn_restore, R.id.btn_download_dir,
+            R.id.btn_best_quota, R.id.btn_task_panel, R.id.btn_ram,
+            R.id.btn_update, R.id.btn_vpn,
         )
             .forEach { styleButton(it, cardColor, titleColor) }
     }
@@ -703,11 +709,12 @@ class MainActivity : Activity() {
         findViewById<Button>(id).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(16).toFloat()
+                cornerRadius = dp(14).toFloat()
                 setColor(bg)
+                setStroke(dp(1), 0x26E84A8A)
             }
             setTextColor(fg)
-            elevation = dp(2).toFloat()
+            elevation = dp(1).toFloat()
         }
     }
 
