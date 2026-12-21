@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- v0.17: latar ikon plum tua tenang, selaras dashboard rose elegan. -->
-    <color name="ic_launcher_background">#402632</color>
+    <!-- v0.17.1: latar ikon plum tua, selaras langit malam logo maskot. -->
+    <color name="ic_launcher_background">#360E31</color>
 </resources>
