@@ -14,6 +14,23 @@ object PasteLogic {
     fun isImageMime(mime: String?): Boolean =
         mime != null && mime.lowercase().startsWith("image/")
 
+    /**
+     * Tentukan mime gambar clipboard v0.17: utamakan tipe dari
+     * ContentResolver, jatuh ke mime yang dinyatakan ClipDescription.
+     * Screenshot HP sering memberi URI yang getType()-nya null padahal
+     * deskripsinya menyatakan image/png — versi lama menolaknya
+     * sebagai "bukan gambar" sehingga tombol terasa tidak aktif.
+     */
+    fun resolveImageMime(resolverType: String?, descriptionMimes: List<String>): String? {
+        if (isImageMime(resolverType)) return resolverType!!.lowercase()
+        return descriptionMimes.firstOrNull { isImageMime(it) }?.lowercase()
+            ?: if (descriptionMimes.any { it == "*/*" || it == "image/*" }) {
+                "image/png"
+            } else {
+                null
+            }
+    }
+
     fun extensionFor(mime: String?): String = when (mime?.lowercase()) {
         "image/png" -> "png"
         "image/jpeg", "image/jpg" -> "jpg"
@@ -49,6 +66,20 @@ object PasteLogic {
             for(var i=0;i<b.length;i++){a[i]=b.charCodeAt(i);}
             var f=new File([a],'$safeName',{type:'$safeMime'});
             var dt=new DataTransfer();dt.items.add(f);
+            // Jalur 1 (paling andal): input file lampiran yang menerima
+            // gambar. Event paste sintetis sering diabaikan halaman
+            // modern karena clipboardData-nya kosong/tidak bisa diatur.
+            var inputs=document.querySelectorAll('input[type="file"]');
+            for(var k=0;k<inputs.length;k++){
+              var acc=(inputs[k].getAttribute('accept')||'').toLowerCase();
+              if(acc===''||acc.indexOf('image')>=0||acc.indexOf('*/*')>=0){
+                try{inputs[k].files=dt.files;
+                  inputs[k].dispatchEvent(new Event('input',{bubbles:true}));
+                  inputs[k].dispatchEvent(new Event('change',{bubbles:true}));
+                  return 'file';}catch(e){}
+              }
+            }
+            // Jalur 2: event paste ke kotak chat fokus/pertama.
             var el=document.activeElement;
             var target=null;
             if(el&&(el.tagName==='TEXTAREA'||el.isContentEditable)){target=el;}
@@ -58,10 +89,6 @@ object PasteLogic {
               try{Object.defineProperty(ev,'clipboardData',{value:dt});}catch(e){}
               target.dispatchEvent(ev);
               return 'paste';}
-            var input=document.querySelector('input[type="file"]');
-            if(input){input.files=dt.files;
-              input.dispatchEvent(new Event('change',{bubbles:true}));
-              return 'file';}
             return 'none';
             }catch(e){return 'error:'+e.message;}})()
         """.trimIndent()

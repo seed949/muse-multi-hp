@@ -73,6 +73,15 @@
             android:ellipsize="end"
             android:textSize="12sp"
             android:textColor="#FF9A8291" />
+
+        <!-- v0.17: grafik kecil riwayat kuota, tampil bila >=2 titik. -->
+        <com.dorry.multimuse.SparklineView
+            android:id="@+id/space_sparkline"
+            android:layout_width="match_parent"
+            android:layout_height="22dp"
+            android:layout_marginTop="3dp"
+            android:visibility="gone"
+            android:contentDescription="Grafik riwayat kuota" />
     </LinearLayout>
 
     <TextView

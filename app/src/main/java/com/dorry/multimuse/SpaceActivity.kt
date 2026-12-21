@@ -42,7 +42,11 @@ import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
+import com.dorry.multimuse.data.AlertPrefs
+import com.dorry.multimuse.data.ApprovalStore
+import com.dorry.multimuse.data.AlertStateStore
 import com.dorry.multimuse.data.LoginStatusStore
+import com.dorry.multimuse.data.QuotaRefreshStore
 import com.dorry.multimuse.data.SlotStateStore
 import com.dorry.multimuse.data.ProxyStore
 import com.dorry.multimuse.data.Space
@@ -153,7 +157,19 @@ open class SpaceActivity : Activity() {
     private var lastSeenTitle: String? = null
     /** Jumlah indikator generik terakhir — naik = ada aktivitas baru. */
     private var lastBadgeCount = 0
+    /** v0.17: permintaan segarkan kuota terakhir yang sudah ditangani. */
+    private var lastQuotaRefreshHandled = 0L
+    /** v0.17: probe kuota terakhir (pembatas probe berat). */
+    private var lastQuotaProbeMs = 0L
     private val notifHandler = Handler(Looper.getMainLooper())
+    /** v0.17: cek permintaan Setujui/Tolak dari panel dashboard. */
+    private val approvalHandler = Handler(Looper.getMainLooper())
+    private val approvalChecker = object : Runnable {
+        override fun run() {
+            checkApprovalAction()
+            approvalHandler.postDelayed(this, 5_000L)
+        }
+    }
     private val notifChecker = object : Runnable {
         override fun run() {
             checkBadges()
@@ -170,8 +186,10 @@ open class SpaceActivity : Activity() {
         /** Jeda cek berkala indikator di DOM (60 detik — ringan, bukan polling server). */
         private const val NOTIF_CHECK_INTERVAL_MS = 60_000L
 
-        /** Slot di latar lebih lama dari ini ditidurkan (proses dimatikan). */
+        /** Slot biasa di latar lebih lama dari ini ditidurkan. */
         private const val SLEEP_AFTER_MS = 5 * 60_000L
+        /** Jeda minimum antar probe kuota berat (teks halaman). */
+        private const val QUOTA_PROBE_MIN_GAP_MS = 5 * 60_000L
 
         /**
          * Probe DOM generik: hitung elemen yang MENYERUPAI indikator belum
@@ -207,6 +225,59 @@ open class SpaceActivity : Activity() {
                 "{out.push(a);c++}}" +
                 "return out.join('\\n').substring(0,30000)" +
                 "}catch(e){return ''}})()"
+
+        /**
+         * Probe kartu persetujuan v0.17, BACA-SAJA: cari tombol
+         * Setujui/Izinkan/Approve/Allow, naik ke wadah kartu terdekat,
+         * ambil teksnya sebagai ringkasan. Mengembalikan JSON array
+         * string ringkasan. Tidak mengklik apa pun.
+         */
+        private const val JS_APPROVAL_PROBE =
+            "(function(){try{var out=[];var seen={};" +
+                "var btns=document.querySelectorAll('button,[role=\"button\"]');" +
+                "for(var i=0;i<btns.length;i++){var t=(btns[i].innerText||'')" +
+                ".trim().toLowerCase();" +
+                "if(!/^(approve|allow|setujui|izinkan|ya,? lanjutkan)$/.test(t))continue;" +
+                "var el=btns[i];var card=null;" +
+                "for(var d=0;d<6&&el;d++){el=el.parentElement;" +
+                "if(el&&(el.innerText||'').trim().length>=20){card=el;break}}" +
+                "if(!card)continue;" +
+                "var txt=(card.innerText||'').replace(/\\s+/g,' ').trim();" +
+                "if(txt.length<20||seen[txt])continue;seen[txt]=1;" +
+                "out.push(txt.substring(0,400));if(out.length>=10)break}" +
+                "return JSON.stringify(out)}catch(e){return '[]'}})()"
+
+        /**
+         * Tekan Setujui/Tolak pada kartu yang SAMA (dicocokkan dari
+         * awal ringkasannya). Hasil: ok / notfound / ambiguous.
+         * Hanya dipanggil setelah Seed menekan tombol di panel
+         * dashboard — bukan auto-approve.
+         */
+        private fun jsApprovalClick(approve: Boolean, summary: String): String {
+            val needle = org.json.JSONObject.quote(
+                summary.replace(Regex("\\s+"), " ").trim().take(80).lowercase(),
+            )
+            val labels = if (approve) {
+                "/^(approve|allow|setujui|izinkan|ya,? lanjutkan)$/"
+            } else {
+                "/^(reject|deny|tolak|batalkan|tidak)$/"
+            }
+            return "(function(){try{var needle=$needle;" +
+                "var btns=document.querySelectorAll('button,[role=\"button\"]');" +
+                "var hits=[];" +
+                "for(var i=0;i<btns.length;i++){var t=(btns[i].innerText||'')" +
+                ".trim().toLowerCase();if(!$labels.test(t))continue;" +
+                "var el=btns[i];var card=null;" +
+                "for(var d=0;d<6&&el;d++){el=el.parentElement;" +
+                "if(el&&(el.innerText||'').trim().length>=20){card=el;break}}" +
+                "if(!card)continue;" +
+                "var txt=(card.innerText||'').replace(/\\s+/g,' ')" +
+                ".trim().toLowerCase();" +
+                "if(txt.indexOf(needle)===0)hits.push(btns[i])}" +
+                "if(hits.length===0)return 'notfound';" +
+                "if(hits.length>1)return 'ambiguous';" +
+                "hits[0].click();return 'ok'}catch(e){return 'notfound'}})()"
+        }
 
         /** Extra intent: URL web yang harus dimuat saat Space dibuka
          *  (v2 — tautan dari aplikasi lain via OpenLinkActivity).
@@ -247,7 +318,7 @@ open class SpaceActivity : Activity() {
         setContentView(R.layout.activity_space)
         // v0.15.1: ruang status bar di atas + navigation bar di bawah,
         // (padding bawah root mengangkat WebView + tombol Balik ke Muse).
-        SystemBars.paint(this, 0xFFFFF1F6.toInt(), lightIcons = true)
+        applyTopbarTheme()
         SystemBars.onInsets(findViewById(R.id.space_root)) { top, bottom ->
             val root = findViewById<View>(R.id.space_root)
             root.setPadding(0, top, 0, bottom)
@@ -310,6 +381,7 @@ open class SpaceActivity : Activity() {
         // Notifikasi per Space (v2): mulai cek berkala indikator di DOM.
         // Berhenti di onDestroy; tidak ada service yang jalan terus.
         notifHandler.postDelayed(notifChecker, NOTIF_CHECK_INTERVAL_MS)
+        approvalHandler.postDelayed(approvalChecker, 5_000L)
     }
 
     /**
@@ -344,6 +416,7 @@ open class SpaceActivity : Activity() {
             applyProxyThen { webView.reload() }
         }
         if (::webView.isInitialized) applyThemeSync(webView)
+        applyTopbarTheme()
         // Kembali dari background / layar kunci lain: kalau sesi kunci sudah
         // kedaluwarsa (tidak dipakai 3 menit), kunci lagi.
         if (isFinishing) return
@@ -352,9 +425,12 @@ open class SpaceActivity : Activity() {
 
     override fun onPause() {
         isForeground = false
+        // v0.17: tinggalkan slot = segarkan kuota/tugas sekali lagi,
+        // supaya dashboard yang dibuka sesudahnya langsung segar.
+        if (::webView.isInitialized && isMusePage()) probeQuotaAndTasks(force = true)
         // Fitur 8: jadwalkan tidur hemat RAM kalau lama tidak dibuka lagi.
         sleepHandler.removeCallbacks(sleepRunnable)
-        sleepHandler.postDelayed(sleepRunnable, SLEEP_AFTER_MS)
+        sleepHandler.postDelayed(sleepRunnable, sleepDelayMs())
         // Space ditinggalkan — perbarui "terakhir dipakai" supaya sesi kunci
         // tidak kedaluwarsa di tengah pemakaian.
         LockStore.touchSession(this)
@@ -399,6 +475,9 @@ open class SpaceActivity : Activity() {
     private fun setupWebView(wv: WebView) {
         wv.settings.javaScriptEnabled = true
         wv.settings.domStorageEnabled = true
+        // v0.17: cache bawaan WebView dipakai apa adanya supaya pindah
+        // slot tidak memuat ulang semua aset dari jaringan.
+        wv.settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
         // v0.16.4: cubit untuk zoom, tanpa tombol zoom bawaan yang
         // menutupi halaman; tombol −/+ di bilah atas untuk langkah tetap.
         wv.settings.setSupportZoom(true)
@@ -417,6 +496,11 @@ open class SpaceActivity : Activity() {
                 // supaya lampiran yang diunduh tetap bisa dibaca walau
                 // halaman mencabut blob URL-nya segera setelah klik.
                 view.evaluateJavascript(DownloadJs.hookScript(), null)
+                // v0.17: kuota disegarkan setelah halaman tenang
+                // (3 detik), bukan di tengah pemuatan — anti-lag.
+                if (isMusePage()) {
+                    view.postDelayed({ probeQuotaAndTasks() }, 3_000L)
+                }
             }
 
             /** Proxy berpassword minta login — jawab dari simpanan terenkripsi slot ini. */
@@ -630,44 +714,72 @@ open class SpaceActivity : Activity() {
         var uri: Uri? = null
         if (clip != null) {
             for (i in 0 until clip.itemCount) {
-                val itemUri = clip.getItemAt(i).uri
+                val item = clip.getItemAt(i)
+                val itemUri = item.uri ?: item.intent?.data
                 if (itemUri != null) { uri = itemUri; break }
             }
         }
         if (uri == null) {
             Toast.makeText(
                 this,
-                "Clipboard kosong / bukan gambar. Salin screenshot dulu, lalu tempel lagi",
+                "Clipboard tidak berisi gambar — salin gambar dulu, lalu tekan Tempel lagi",
                 Toast.LENGTH_LONG,
             ).show()
             return
         }
-        val mime = contentResolver.getType(uri)
-        if (!PasteLogic.isImageMime(mime)) {
+        // v0.17: screenshot HP sering getType()-nya null; pakai mime
+        // dari deskripsi clipboard sebagai cadangan.
+        val descriptionMimes = clip?.description?.let { desc ->
+            List(desc.mimeTypeCount) { desc.getMimeType(it) }
+        } ?: emptyList()
+        val mime = PasteLogic.resolveImageMime(
+            try { contentResolver.getType(uri) } catch (e: Exception) { null },
+            descriptionMimes,
+        )
+        if (mime == null) {
             Toast.makeText(
-                this, "Isi clipboard bukan gambar", Toast.LENGTH_LONG,
+                this,
+                "Clipboard tidak berisi gambar — salin gambar dulu, lalu tekan Tempel lagi",
+                Toast.LENGTH_LONG,
             ).show()
             return
         }
+        Toast.makeText(this, "Menempel gambar…", Toast.LENGTH_SHORT).show()
         Thread {
             try {
-                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                var bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: throw Exception("tidak terbaca")
+                var outMime = mime
+                // Gambar sangat besar diperkecil jadi JPEG supaya tetap
+                // bisa ditempel, bukan ditolak mentah-mentah.
                 if (bytes.size > PasteLogic.MAX_BYTES) {
-                    runOnUiThread {
-                        Toast.makeText(
-                            this, "Gambarnya terlalu besar untuk ditempel",
-                            Toast.LENGTH_LONG,
-                        ).show()
+                    val bmp = android.graphics.BitmapFactory.decodeByteArray(
+                        bytes, 0, bytes.size,
+                    ) ?: throw Exception("terlalu besar")
+                    val scale = minOf(
+                        1f, 2048f / maxOf(bmp.width, bmp.height).toFloat(),
+                    )
+                    val scaled = if (scale < 1f) {
+                        android.graphics.Bitmap.createScaledBitmap(
+                            bmp, (bmp.width * scale).toInt().coerceAtLeast(1),
+                            (bmp.height * scale).toInt().coerceAtLeast(1), true,
+                        )
+                    } else {
+                        bmp
                     }
-                    return@Thread
+                    val baos = java.io.ByteArrayOutputStream()
+                    scaled.compress(
+                        android.graphics.Bitmap.CompressFormat.JPEG, 88, baos,
+                    )
+                    bytes = baos.toByteArray()
+                    outMime = "image/jpeg"
                 }
                 val base64 = android.util.Base64.encodeToString(
                     bytes, android.util.Base64.NO_WRAP,
                 )
                 val js = PasteLogic.jsScript(
-                    base64, mime!!,
-                    PasteLogic.fileName(mime, System.currentTimeMillis()),
+                    base64, outMime,
+                    PasteLogic.fileName(outMime, System.currentTimeMillis()),
                 )
                 runOnUiThread {
                     if (!::webView.isInitialized) return@runOnUiThread
@@ -677,10 +789,20 @@ open class SpaceActivity : Activity() {
                         ).show()
                     }
                 }
+            } catch (e: SecurityException) {
+                runOnUiThread {
+                    Toast.makeText(
+                        this,
+                        "Gambar clipboard tidak diizinkan dibaca aplikasi ini. " +
+                            "Salin ulang gambarnya dari galeri, lalu tempel lagi",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
             } catch (e: Exception) {
                 runOnUiThread {
                     Toast.makeText(
-                        this, "Gambar clipboard tidak bisa dibaca",
+                        this,
+                        "Gambar clipboard tidak bisa dibaca — salin gambar dulu, lalu tempel lagi",
                         Toast.LENGTH_LONG,
                     ).show()
                 }
@@ -728,6 +850,46 @@ open class SpaceActivity : Activity() {
         }
     }
 
+    /**
+     * Bilah atas slot elegan v0.17: pil seragam selaras dashboard.
+     * Tema Gelap = bilah plum gelap + pil gelap; tema lain = rose
+     * sangat pucat + pil putih. Fungsi/ID tombol tidak berubah.
+     */
+    private fun applyTopbarTheme() {
+        try {
+            val dark = ThemeSync.isDark(ThemeFile.read(this))
+            SystemBars.paint(
+                this,
+                if (dark) 0xFF241A24.toInt() else 0xFFFBF6F3.toInt(),
+                lightIcons = !dark,
+            )
+            val topbar = findViewById<View>(R.id.space_topbar)
+            topbar.setBackgroundColor(
+                if (dark) 0xFF241A24.toInt() else 0xFFFBF6F3.toInt(),
+            )
+            val titleColor = if (dark) 0xFFF6EEF4.toInt() else 0xFF2B2326.toInt()
+            findViewById<TextView>(R.id.space_title).setTextColor(titleColor)
+            findViewById<TextView>(R.id.zoom_label).setTextColor(titleColor)
+            val pill = if (dark) R.drawable.pill_dark else R.drawable.pill_white
+            listOf(R.id.btn_switch_account, R.id.btn_fullscreen).forEach { id ->
+                findViewById<Button>(id).apply {
+                    setBackgroundResource(pill)
+                    setTextColor(titleColor)
+                }
+            }
+            findViewById<View>(R.id.zoom_group).setBackgroundResource(pill)
+            listOf(R.id.btn_zoom_out, R.id.btn_zoom_in).forEach { id ->
+                findViewById<Button>(id).setTextColor(titleColor)
+            }
+            findViewById<View>(R.id.download_bar).setBackgroundResource(
+                if (dark) R.drawable.card_dark else R.drawable.card_soft,
+            )
+            findViewById<TextView>(R.id.download_text).setTextColor(titleColor)
+        } catch (e: Exception) {
+            // Tema gagal diterapkan tidak boleh mengganggu slot.
+        }
+    }
+
     /** Tema Gelap dashboard membuat halaman Muse ikut gelap (fitur 7). */
     private fun applyThemeSync(wv: WebView) {
         try {
@@ -750,7 +912,20 @@ open class SpaceActivity : Activity() {
     private fun updateLoginStatus() {
         try {
             val header = CookieManager.getInstance().getCookie("https://muse.ai")
-            LoginStatusStore.write(this, slot, LoginStatus.fromCookieHeader(header))
+            val state = LoginStatus.fromCookieHeader(header)
+            LoginStatusStore.write(this, slot, state)
+            // v0.17 peringatan dini: login kedaluwarsa (transisi saja).
+            val alertState = AlertStateStore.read(this, slot)
+            val (fire, next) = AlertLogic.loginExpired(alertState, state)
+            AlertStateStore.write(this, slot, next)
+            if (fire && AlertPrefs.enabled(this) && ::space.isInitialized) {
+                SpaceNotifier.notifyAlert(
+                    this, space,
+                    "Login ${space.name} kedaluwarsa",
+                    "Slot ${space.name} terdeteksi keluar dari akun Muse. " +
+                        "Ketuk untuk membuka dan login lagi.",
+                )
+            }
         } catch (e: Exception) {
             // Diam saja — status lama tetap tampil di dashboard.
         }
@@ -787,10 +962,22 @@ open class SpaceActivity : Activity() {
      * halaman terakhir dipulihkan saat dibuka lagi. Unduhan berjalan
      * menunda tidur. Notifikasi lokal slot ini berhenti sampai dibuka lagi.
      */
+    /**
+     * v0.17 keep-alive terbatas: 3 slot terakhir dibuka hangat 15
+     * menit, slot lain 5 menit. Isolasi tidak berubah — yang berubah
+     * hanya kapan proses slot ini ditidurkan.
+     */
+    private fun sleepDelayMs(): Long {
+        val opened = SpaceStore.load(this).associate {
+            it.slot to SpaceStore.lastOpened(this, it.slot)
+        }
+        return KeepAliveLogic.sleepDelayMs(slot, opened)
+    }
+
     private fun sleepNow() {
         if (isForeground || isFinishing) return
         if (downloader != null) {
-            sleepHandler.postDelayed(sleepRunnable, SLEEP_AFTER_MS)
+            sleepHandler.postDelayed(sleepRunnable, sleepDelayMs())
             return
         }
         try {
@@ -901,6 +1088,14 @@ open class SpaceActivity : Activity() {
         if (!::webView.isInitialized) return
         if (crashView.visibility == View.VISIBLE) return
         if (!isMusePage()) return
+        // v0.17: dashboard meminta segarkan kuota — probe sekarang juga.
+        // (Probe berkala di bawah memang jalan tiap menit selama slot
+        // hidup; permintaan ini membuatnya terasa seketika.)
+        val requested = QuotaRefreshStore.requestedAt(this)
+        if (requested > lastQuotaRefreshHandled) {
+            lastQuotaRefreshHandled = requested
+            probeQuotaAndTasks(force = true)
+        }
         try {
             webView.evaluateJavascript(JS_BADGE_PROBE) { raw ->
                 val count = raw?.trim()?.toIntOrNull() ?: return@evaluateJavascript
@@ -911,8 +1106,70 @@ open class SpaceActivity : Activity() {
                 if (increased) maybeNotify()
             }
             probeQuotaAndTasks()
+            probeApprovals()
         } catch (e: Exception) {
             // WebView sedang mati / tidak bisa dievaluasi — diam saja.
+        }
+    }
+
+    /**
+     * Baca kartu persetujuan yang sedang tampil (baca-saja) dan tulis
+     * ringkasannya untuk panel dashboard. Kartu tanpa ringkasan layak
+     * tidak ditulis — dashboard tidak menawarkan Setujui buta.
+     */
+    private fun probeApprovals() {
+        try {
+            webView.evaluateJavascript(JS_APPROVAL_PROBE) { raw ->
+                val summaries = try {
+                    val arr = org.json.JSONArray(
+                        org.json.JSONArray("[$raw]").optString(0, "[]"),
+                    )
+                    List(arr.length()) { arr.optString(it) }
+                } catch (e: Exception) { emptyList() }
+                val cards = summaries.mapNotNull { ApprovalLogic.card(slot, it) }
+                    .distinctBy { it.id }
+                ApprovalStore.writeCards(this, slot, cards)
+            }
+        } catch (e: Exception) {
+            // WebView mati — daftar lama dibiarkan, dashboard jujur soal tidur.
+        }
+    }
+
+    /**
+     * Jalankan permintaan Setujui/Tolak dari panel dashboard, hanya
+     * bila kartu yang sama masih ada persis. Gagal = hasil jujur
+     * ditulis untuk dashboard, tidak mengklik tombol lain.
+     */
+    private fun checkApprovalAction() {
+        try {
+            val req = ApprovalStore.readAction(this, slot) ?: return
+            // Permintaan basi (>2 menit, mis. slot baru bangun) tidak
+            // dijalankan — keadaan halaman bisa sudah berubah.
+            if (System.currentTimeMillis() - req.atMs > 120_000L) {
+                ApprovalStore.clearAction(this, slot)
+                ApprovalStore.writeResult(this, slot, "notfound")
+                return
+            }
+            if (!::webView.isInitialized || crashView.visibility == View.VISIBLE ||
+                !isMusePage()
+            ) {
+                return
+            }
+            ApprovalStore.clearAction(this, slot)
+            webView.evaluateJavascript(
+                jsApprovalClick(req.approve, req.summary),
+            ) { raw ->
+                val result = raw?.trim()?.trim('"') ?: "notfound"
+                ApprovalStore.writeResult(
+                    this, slot,
+                    if (result in setOf("ok", "ambiguous")) result else "notfound",
+                )
+                // Segarkan daftar kartu + tugas setelah klik.
+                probeApprovals()
+                probeQuotaAndTasks()
+            }
+        } catch (e: Exception) {
+            // Diam saja — dashboard menampilkan belum ada hasil.
         }
     }
 
@@ -921,18 +1178,66 @@ open class SpaceActivity : Activity() {
      * login). Hasil ringkas ditulis untuk dashboard. Tidak terbaca =
      * file lama dibiarkan / dashboard menulis "belum terbaca".
      */
-    private fun probeQuotaAndTasks() {
+    private fun probeQuotaAndTasks(force: Boolean = false) {
+        // v0.17: probe teks halaman itu berat; batasi 5 menit sekali
+        // kecuali diminta segarkan / slot ditinggalkan.
+        val now = System.currentTimeMillis()
+        if (!force && now - lastQuotaProbeMs < QUOTA_PROBE_MIN_GAP_MS) return
+        lastQuotaProbeMs = now
         try {
             webView.evaluateJavascript(JS_TEXT_PROBE) { raw ->
                 val text = try {
                     org.json.JSONArray("[$raw]").optString(0)
                 } catch (e: Exception) { "" }
                 if (text.isBlank()) return@evaluateJavascript
-                QuotaLogic.parse(text)?.let { SlotStateStore.writeQuota(this, slot, it) }
-                SlotStateStore.writeTasks(this, slot, TaskLogic.parse(text))
+                val quota = QuotaLogic.parse(text)
+                quota?.let { SlotStateStore.writeQuota(this, slot, it) }
+                val tasks = TaskLogic.parse(text)
+                SlotStateStore.writeTasks(this, slot, tasks)
+                evaluateAlerts(quota, tasks)
             }
         } catch (e: Exception) {
             // WebView mati — diam saja, dashboard jujur "belum terbaca".
+        }
+    }
+
+    /**
+     * Peringatan dini v0.17 dari hasil probe baca-saja: kuota rendah
+     * (<10% sisa, sekali sampai pulih) dan tugas menunggu persetujuan
+     * (saat jumlahnya naik). Anti-spam di AlertLogic; saklar dashboard
+     * di AlertPrefs. Tidak pernah menyetujui apa pun sendiri.
+     */
+    private fun evaluateAlerts(quota: QuotaInfo?, tasks: TaskCounts) {
+        try {
+            var state = AlertStateStore.read(this, slot)
+            val (quotaFire, afterQuota) = AlertLogic.quotaLow(state, quota?.percentLeft)
+            state = afterQuota
+            val (taskFire, afterTasks) =
+                AlertLogic.waitingApproval(state, tasks.waitingApproval)
+            state = afterTasks
+            AlertStateStore.write(this, slot, state)
+            if (!AlertPrefs.enabled(this) || !::space.isInitialized) return
+            if (quotaFire && quota != null) {
+                SpaceNotifier.notifyAlert(
+                    this, space,
+                    "Kuota ${space.name} tinggal ${quota.percentLeft}%",
+                    "Sisa kuota mingguan slot ${space.name} di bawah " +
+                        "${AlertLogic.LOW_QUOTA_PERCENT}%" +
+                        (if (quota.resetText.isNotEmpty()) " (${quota.resetText})" else "") +
+                        ". Ketuk untuk membuka slotnya.",
+                )
+            }
+            if (taskFire) {
+                SpaceNotifier.notifyAlert(
+                    this, space,
+                    "Ada tugas menunggu persetujuan",
+                    "${tasks.waitingApproval} tugas di slot ${space.name} " +
+                        "menunggu persetujuanmu. Ketuk untuk membuka — " +
+                        "persetujuan tetap kamu tekan sendiri.",
+                )
+            }
+        } catch (e: Exception) {
+            // Peringatan gagal tidak boleh mengganggu slot.
         }
     }
 
@@ -1380,6 +1685,7 @@ open class SpaceActivity : Activity() {
         sleepHandler.removeCallbacks(sleepRunnable)
         // Berhenti cek berkala notifikasi — tidak ada yang jalan setelah Space mati.
         notifHandler.removeCallbacks(notifChecker)
+        approvalHandler.removeCallbacks(approvalChecker)
         // Jangan gantung callback kalau activity mati.
         filePathCallback?.onReceiveValue(null)
         filePathCallback = null

@@ -26,6 +26,8 @@
          pertama menyalakan (VpnService.prepare). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- v0.17: backup otomatis terjadwal dijadwal ulang setelah HP restart. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <uses-feature
         android:name="android.hardware.camera"
@@ -199,6 +201,16 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="VPN WireGuard hanya untuk aplikasi ini" />
         </service>
+        <!-- v0.17: penerima alarm backup otomatis harian + boot.
+             exported=true hanya supaya sistem bisa mengirim BOOT_COMPLETED;
+             aksi backup sendiri hanya diterima dari alarm aplikasi ini. -->
+        <receiver
+            android:name=".AutoBackupReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
         <!-- FileProvider untuk foto jepretan kamera saat upload file. -->
         <provider
             android:name="androidx.core.content.FileProvider"

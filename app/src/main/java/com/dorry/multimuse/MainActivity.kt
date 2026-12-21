@@ -33,10 +33,15 @@ import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.dorry.multimuse.data.AlertPrefs
+import com.dorry.multimuse.data.ApprovalStore
+import com.dorry.multimuse.data.AutoBackupStore
 import com.dorry.multimuse.data.AvatarStore
 import com.dorry.multimuse.data.DownloadDirFile
 import com.dorry.multimuse.data.LoginStatusStore
 import com.dorry.multimuse.data.ProxyStore
+import com.dorry.multimuse.data.QuotaHistoryStore
+import com.dorry.multimuse.data.QuotaRefreshStore
 import com.dorry.multimuse.data.SlotStateStore
 import com.dorry.multimuse.data.Space
 import com.dorry.multimuse.data.SpaceBackup
@@ -67,10 +72,14 @@ class MainActivity : Activity() {
         private const val REQ_DOWNLOAD_DIR = 2006
         private const val REQ_VPN_PREPARE = 2007
         private const val REQ_VPN_CONFIG = 2008
+        private const val REQ_AUTO_BACKUP_DIR = 2009
     }
 
     /** Kata pencarian dashboard (v0.15). */
     private var searchQuery: String = ""
+    /** v0.17: filter login + mode urutan tampilan dashboard. */
+    private var loginFilter: LoginFilter = LoginFilter.ALL
+    private var sortMode: SortMode = SortMode.MANUAL
     /** Space yang sedang dipilihkan avatar gambar. */
     private var pendingAvatarSpace: Space? = null
 
@@ -123,6 +132,50 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btn_ram).setOnClickListener { showRam() }
         findViewById<Button>(R.id.btn_update).setOnClickListener { UpdateManager.check(this) }
         findViewById<Button>(R.id.btn_vpn).setOnClickListener { showVpnDialog() }
+        sortMode = DashboardSortLogic.parseSort(
+            getSharedPreferences("muse_multi_settings", MODE_PRIVATE)
+                .getString("sort_mode", null),
+        )
+        findViewById<Button>(R.id.chip_filter_all).setOnClickListener {
+            loginFilter = LoginFilter.ALL; reload()
+        }
+        findViewById<Button>(R.id.chip_filter_in).setOnClickListener {
+            loginFilter = LoginFilter.LOGGED_IN; reload()
+        }
+        findViewById<Button>(R.id.chip_filter_out).setOnClickListener {
+            loginFilter = LoginFilter.LOGGED_OUT; reload()
+        }
+        findViewById<Button>(R.id.btn_sort_mode).setOnClickListener {
+            sortMode = DashboardSortLogic.nextSort(sortMode)
+            getSharedPreferences("muse_multi_settings", MODE_PRIVATE)
+                .edit().putString("sort_mode", sortMode.name).apply()
+            reload()
+        }
+        findViewById<Button>(R.id.btn_refresh_quota).setOnClickListener {
+            QuotaRefreshStore.request(this)
+            Toast.makeText(
+                this,
+                "Kuota disegarkan dari slot yang masih hidup. " +
+                    "Slot yang tidur terbaca lagi setelah dibuka.",
+                Toast.LENGTH_LONG,
+            ).show()
+            // Beri waktu probe slot hidup menulis, lalu gambar ulang.
+            findViewById<View>(R.id.root).postDelayed({ reload() }, 2500)
+        }
+        findViewById<Button>(R.id.btn_alerts).setOnClickListener {
+            val on = !AlertPrefs.enabled(this)
+            AlertPrefs.setEnabled(this, on)
+            Toast.makeText(
+                this,
+                if (on) "Peringatan dini aktif" else "Peringatan dini dimatikan",
+                Toast.LENGTH_SHORT,
+            ).show()
+            reload()
+        }
+        findViewById<Button>(R.id.btn_auto_backup).setOnClickListener {
+            showAutoBackupDialog()
+        }
+        AutoBackupScheduler.schedule(this)
         setupSearch(recycler)
         setupDragReorder(recycler)
         refreshEmptyState()
@@ -196,6 +249,7 @@ class MainActivity : Activity() {
             REQ_AVATAR -> applyAvatar(uri)
             REQ_DOWNLOAD_DIR -> applyDownloadDir(uri)
             REQ_VPN_CONFIG -> importVpnConfig(uri)
+            REQ_AUTO_BACKUP_DIR -> applyAutoBackupDir(uri)
         }
     }
 
@@ -214,15 +268,34 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun filteredSpaces(): List<Space> =
-        spaces.filter { SpaceSearch.matches(it.name, it.label, searchQuery) }
+    private fun filteredSpaces(): List<Space> {
+        val base = spaces.filter {
+            SpaceSearch.matches(it.name, it.label, searchQuery) &&
+                DashboardSortLogic.matchesFilter(
+                    loginFilter, LoginStatusStore.read(this, it.slot),
+                )
+        }
+        return DashboardSortLogic.sort(
+            base, sortMode,
+            quotaLeft = { SlotStateStore.readQuota(this, it.slot)?.percentLeft },
+            lastOpened = { SpaceStore.lastOpened(this, it.slot) },
+        )
+    }
 
     private fun reload() {
         spaces = SpaceStore.load(this)
-        adapter.lastOpened = { space -> SpaceStore.lastOpened(this, space.slot) }
-        adapter.loginState = { space -> LoginStatusStore.read(this, space.slot) }
-        adapter.quota = { space -> SlotStateStore.readQuota(this, space.slot) }
-        adapter.unread = { space -> SlotStateStore.readUnread(this, space.slot) }
+        // v0.17 anti-lag: baca file keadaan SEKALI per gambar ulang,
+        // bukan per kartu saat RecyclerView menggambar.
+        val openedSnap = spaces.associate { it.slot to SpaceStore.lastOpened(this, it.slot) }
+        val loginSnap = spaces.associate { it.slot to LoginStatusStore.read(this, it.slot) }
+        val quotaSnap = spaces.associate { it.slot to SlotStateStore.readQuota(this, it.slot) }
+        val unreadSnap = spaces.associate { it.slot to SlotStateStore.readUnread(this, it.slot) }
+        val historySnap = spaces.associate { it.slot to QuotaHistoryStore.read(this, it.slot) }
+        adapter.lastOpened = { space -> openedSnap[space.slot] ?: 0L }
+        adapter.loginState = { space -> loginSnap[space.slot] ?: LoginState.UNKNOWN }
+        adapter.quota = { space -> quotaSnap[space.slot] }
+        adapter.unread = { space -> unreadSnap[space.slot] ?: 0 }
+        adapter.quotaHistory = { space -> historySnap[space.slot] ?: emptyList() }
         adapter.update(filteredSpaces())
         refreshEmptyState()
         refreshSummary()
@@ -230,6 +303,19 @@ class MainActivity : Activity() {
         applyTheme()
         findViewById<Button>(R.id.btn_lock_settings).text =
             if (LockStore.isEnabled(this)) "🔒\nKunci: Aktif" else "🔓\nKunci: Mati"
+        findViewById<Button>(R.id.btn_sort_mode).text =
+            DashboardSortLogic.sortLabel(sortMode)
+        findViewById<Button>(R.id.btn_alerts).text =
+            if (AlertPrefs.enabled(this)) "🔔 Peringatan: Aktif"
+            else "🔕 Peringatan: Mati"
+        findViewById<Button>(R.id.btn_auto_backup).text =
+            if (AutoBackupStore.enabled(this) &&
+                AutoBackupStore.folderUri(this) != null
+            ) "🕐 Backup otomatis: Aktif" else "🕐 Backup otomatis: Mati"
+        refreshFilterChips()
+        val waitingCards = spaces.sumOf { ApprovalStore.readCards(this, it.slot).size }
+        findViewById<Button>(R.id.btn_task_panel).text =
+            "🗂️" + ApprovalLogic.badgeLabel(waitingCards) + "\nTugas"
         Shortcuts.refresh(this)
     }
 
@@ -322,6 +408,105 @@ class MainActivity : Activity() {
         )
         val root = PanelUi.container(this, dark, "Panel tugas semua akun")
         root.addView(PanelUi.spacer(this, 12))
+        // v0.17 panel persetujuan cepat: bagian menunggu persetujuan
+        // paling atas, di panel yang sama (tanpa tombol baru).
+        lateinit var approvalDialog: AlertDialog
+        val alive = aliveSlots()
+        val approvalCards = spaces.flatMap { sp ->
+            ApprovalStore.readCards(this, sp.slot).map { sp to it }
+        }
+        if (approvalCards.isNotEmpty()) {
+            root.addView(TextView(this).apply {
+                text = "Menunggu persetujuan (${approvalCards.size})"
+                textSize = 15f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(PanelUi.titleColor(dark))
+            })
+            root.addView(PanelUi.spacer(this, 8))
+            approvalCards.forEach { (space, card) ->
+                val asleep = space.slot !in alive
+                val cardView = PanelUi.card(this, dark, true)
+                cardView.layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = dp(10) }
+                val body = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                    )
+                }
+                body.addView(TextView(this).apply {
+                    text = space.name + if (asleep) " — slot tidur" else ""
+                    textSize = 15f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(PanelUi.titleColor(dark))
+                })
+                body.addView(TextView(this).apply {
+                    text = if (asleep) {
+                        "Slot tidur — buka untuk memeriksa. Ringkasan terakhir: " +
+                            card.summary
+                    } else {
+                        card.summary
+                    }
+                    textSize = 13f
+                    setTextColor(PanelUi.mutedColor(dark))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { topMargin = dp(4) }
+                })
+                val actions = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { topMargin = dp(10) }
+                }
+                fun actionBtn(label: String, weight: Float, act: () -> Unit) {
+                    actions.addView(Button(this).apply {
+                        text = label
+                        isAllCaps = false
+                        textSize = 13f
+                        layoutParams = LinearLayout.LayoutParams(
+                            0, LinearLayout.LayoutParams.WRAP_CONTENT, weight,
+                        ).apply { marginEnd = dp(6) }
+                        setOnClickListener { act() }
+                    })
+                }
+                if (!asleep) {
+                    actionBtn("✓ Setujui", 1f) {
+                        approvalDialog.dismiss()
+                        sendApprovalAction(space, card, approve = true)
+                    }
+                    actionBtn("✕ Tolak", 1f) {
+                        approvalDialog.dismiss()
+                        sendApprovalAction(space, card, approve = false)
+                    }
+                }
+                actionBtn("Buka slot", 1f) {
+                    approvalDialog.dismiss()
+                    openSpace(space)
+                }
+                body.addView(actions)
+                cardView.addView(body)
+                root.addView(cardView)
+            }
+            root.addView(PanelUi.note(
+                this, dark,
+                "Setujui/Tolak diteruskan ke slotnya dan hanya menekan " +
+                    "kartu yang sama persis. Ini bukan auto-approve: " +
+                    "setiap persetujuan tetap dari tekananmu.",
+            ))
+            root.addView(PanelUi.spacer(this, 12))
+            root.addView(TextView(this).apply {
+                text = "Tugas semua akun"
+                textSize = 15f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(PanelUi.titleColor(dark))
+            })
+            root.addView(PanelUi.spacer(this, 8))
+        }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         lateinit var dialog: AlertDialog
         rows.forEach { row ->
@@ -418,8 +603,38 @@ class MainActivity : Activity() {
         root.addView(PanelUi.spacer(this, 12))
         root.addView(PanelUi.primaryButton(this, "Tutup") { dialog.dismiss() })
         dialog = AlertDialog.Builder(this).setView(root).create()
+        approvalDialog = dialog
         dialog.show()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+    }
+
+    /**
+     * Kirim Setujui/Tolak ke proses slot, lalu tunggu hasilnya sebentar
+     * dan laporkan jujur. Slot tidur tidak dibangunkan dari sini.
+     */
+    private fun sendApprovalAction(space: Space, card: ApprovalCard, approve: Boolean) {
+        ApprovalStore.requestAction(this, card, approve)
+        Toast.makeText(
+            this,
+            (if (approve) "Persetujuan" else "Penolakan") +
+                " dikirim ke ${space.name}…",
+            Toast.LENGTH_SHORT,
+        ).show()
+        findViewById<View>(R.id.root).postDelayed({
+            val result = ApprovalStore.readResult(this, space.slot)
+            val message = when (result) {
+                "ok" -> (if (approve) "Disetujui" else "Ditolak") +
+                    " di ${space.name}."
+                "ambiguous" -> "Kartu di ${space.name} tidak bisa dibedakan " +
+                    "dari kartu lain — tidak ada yang ditekan. Buka slotnya."
+                "notfound" -> "Kartu di ${space.name} sudah tidak ada/berubah " +
+                    "— tidak ada yang ditekan. Panel disegarkan."
+                else -> "Belum ada jawaban dari slot ${space.name}. " +
+                    "Buka slotnya untuk memeriksa."
+            }
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            reload()
+        }, 7000)
     }
 
     /** v0.16: monitor RAM + bebaskan memori tanpa logout. */
@@ -482,6 +697,9 @@ class MainActivity : Activity() {
     private fun openSpace(space: Space) {
         SpaceStore.markOpened(this, space.slot)
         startActivity(Shortcuts.spaceIntent(this, space))
+        // v0.17: tanpa animasi transisi berlebih — pindah slot terasa langsung.
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
     }
 
     // ================= v0.14: ringkasan, dock, tema, Discord =================
@@ -489,13 +707,62 @@ class MainActivity : Activity() {
     private fun refreshSummary() {
         val last = spaces.maxByOrNull { SpaceStore.lastOpened(this, it.slot) }
         val lastMs = last?.let { SpaceStore.lastOpened(this, it.slot) } ?: 0L
+        val alive = aliveSlots()
+        val active = spaces.count { it.slot in alive }
+        val sleep = spaces.size - active
         findViewById<TextView>(R.id.summary_text).text = DashboardLogic.summary(
             totalSlots = SpaceStore.MAX_SPACES,
             filled = spaces.size,
             lastName = last?.name,
             lastOpenedMs = lastMs,
             nowMs = System.currentTimeMillis(),
-        )
+        ) + " • $active aktif, $sleep tidur"
+    }
+
+    /** Slot yang prosesnya masih hidup (aktif), sisanya tidur. */
+    private fun aliveSlots(): Set<Int> {
+        return try {
+            val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+            am.runningAppProcesses
+                ?.mapNotNull { info ->
+                    val prefix = "$packageName:space"
+                    if (!info.processName.startsWith(prefix)) null
+                    else info.processName.removePrefix(prefix).toIntOrNull()
+                }?.toSet() ?: emptySet()
+        } catch (e: Exception) { emptySet() }
+    }
+
+    /** Chip filter aktif diberi aksen, yang lain netral. */
+    private fun refreshFilterChips() {
+        val dark = DashboardPrefs.theme(this) == DashboardTheme.DARK
+        val card = if (dark) 0xFF241D2B.toInt() else 0xFFFFFFFF.toInt()
+        val title = if (dark) 0xFFF6EEF4.toInt() else 0xFF2B2326.toInt()
+        val accent = 0xFFA84A63.toInt()
+        fun chip(id: Int, active: Boolean) {
+            findViewById<Button>(id).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(18).toFloat()
+                    setColor(if (active) accent else card)
+                    setStroke(dp(1), 0x33B98A92)
+                }
+                setTextColor(if (active) Color.WHITE else title)
+            }
+        }
+        chip(R.id.chip_filter_all, loginFilter == LoginFilter.ALL)
+        chip(R.id.chip_filter_in, loginFilter == LoginFilter.LOGGED_IN)
+        chip(R.id.chip_filter_out, loginFilter == LoginFilter.LOGGED_OUT)
+        listOf(R.id.btn_sort_mode, R.id.btn_refresh_quota).forEach { id ->
+            findViewById<Button>(id).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(18).toFloat()
+                    setColor(card)
+                    setStroke(dp(1), 0x33B98A92)
+                }
+                setTextColor(title)
+            }
+        }
     }
 
     /** Dock melayang: satu tombol bulat per Space + tombol Discord. */
@@ -700,7 +967,7 @@ class MainActivity : Activity() {
             R.id.btn_theme, R.id.btn_lock_settings, R.id.btn_backup,
             R.id.btn_restore, R.id.btn_download_dir,
             R.id.btn_best_quota, R.id.btn_task_panel, R.id.btn_ram,
-            R.id.btn_update, R.id.btn_vpn,
+            R.id.btn_update, R.id.btn_vpn, R.id.btn_alerts, R.id.btn_auto_backup,
         )
             .forEach { styleButton(it, cardColor, titleColor) }
     }
@@ -850,6 +1117,8 @@ class MainActivity : Activity() {
                     "Ganti nama / label / URL",
                     proxyLabel,
                     "Avatar gambar…",
+                    "Warna ikon…",
+                    "Riwayat kuota",
                     "Buat ikon di layar utama",
                     "Pindah ke atas",
                     "Pindah ke bawah",
@@ -862,7 +1131,9 @@ class MainActivity : Activity() {
                     1 -> showEditDialog(space)
                     2 -> showProxyDialog(space)
                     3 -> launchAvatarPicker(space)
-                    4 -> {
+                    4 -> showIconColorDialog(space)
+                    5 -> showQuotaHistoryDialog(space)
+                    6 -> {
                         val ok = Shortcuts.requestPinned(this, space)
                         Toast.makeText(
                             this,
@@ -871,10 +1142,10 @@ class MainActivity : Activity() {
                             Toast.LENGTH_LONG,
                         ).show()
                     }
-                    5 -> moveSpace(space, -1)
-                    6 -> moveSpace(space, 1)
-                    7 -> showResetConfirm(space)
-                    8 -> showDeleteConfirm(space)
+                    7 -> moveSpace(space, -1)
+                    8 -> moveSpace(space, 1)
+                    9 -> showResetConfirm(space)
+                    10 -> showDeleteConfirm(space)
                 }
             }
             .show()
@@ -910,7 +1181,9 @@ class MainActivity : Activity() {
                 vh: RecyclerView.ViewHolder,
                 target: RecyclerView.ViewHolder,
             ): Boolean {
-                if (searchQuery.isNotBlank()) return false
+                if (searchQuery.isNotBlank() || loginFilter != LoginFilter.ALL ||
+                    sortMode != SortMode.MANUAL
+                ) return false
                 val from = vh.bindingAdapterPosition
                 val to = target.bindingAdapterPosition
                 if (from < 0 || to < 0) return false
@@ -1456,6 +1729,253 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Batal", null)
             .show()
+    }
+
+    // ================= v0.17: warna ikon, riwayat kuota, backup otomatis =================
+
+    /** Palet warna ikon kurasi elegan v0.17 (tenang, tidak neon). */
+    private val elegantIconColors = intArrayOf(
+        0xFFA84A63.toInt(), // rose tua
+        0xFFC97B84.toInt(), // rose lembut
+        0xFF8E6BA8.toInt(), // ungu tenang
+        0xFF6B6FA8.toInt(), // indigo lembut
+        0xFF4E7FA8.toInt(), // biru tenang
+        0xFF3E8E7E.toInt(), // teal tenang
+        0xFF5E9C59.toInt(), // hijau lembut
+        0xFFC49A3F.toInt(), // emas tenang
+        0xFFB06A4A.toInt(), // terakota
+        0xFF7A6A5E.toInt(), // cokelat hangat
+        0xFF5B6B7A.toInt(), // slate
+        0xFF3A3A44.toInt(), // arang
+    )
+
+    private fun showIconColorDialog(space: Space) {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(16), dp(24), dp(8))
+        }
+        container.addView(TextView(this).apply {
+            text = "Pilih warna ikon ${space.name}. Warna ini tampil di " +
+                "kartu, dock, dan notifikasi slot ini."
+            textSize = 13f
+        })
+        lateinit var dialog: AlertDialog
+        var row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(14) }
+        }
+        container.addView(row)
+        elegantIconColors.forEachIndexed { i, color ->
+            if (i == 6) {
+                row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { topMargin = dp(8) }
+                }
+                container.addView(row)
+            }
+            val dot = TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply {
+                    marginEnd = dp(8)
+                }
+                gravity = Gravity.CENTER
+                text = if (color == space.color) "✓" else space.icon.ifEmpty { "M" }
+                setTextColor(Color.WHITE)
+                textSize = 16f
+                setTypeface(null, Typeface.BOLD)
+                background = Metallic.iconOval(color)
+                contentDescription = "Warna ikon ${i + 1}"
+                setOnClickListener {
+                    SpaceStore.update(this@MainActivity, space.copy(color = color))
+                    dialog.dismiss()
+                    reload()
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Warna ikon ${space.name} diganti",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+            row.addView(dot)
+        }
+        dialog = AlertDialog.Builder(this)
+            .setTitle("Warna ikon ${space.name}")
+            .setView(container)
+            .setNegativeButton("Batal", null)
+            .create()
+        dialog.show()
+    }
+
+    private fun showQuotaHistoryDialog(space: Space) {
+        val points = QuotaHistoryStore.read(this, space.slot)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(16), dp(24), dp(8))
+        }
+        if (points.size < 2) {
+            container.addView(TextView(this).apply {
+                text = "Riwayat kuota ${space.name} belum cukup. " +
+                    "Kuota tercatat tiap kali terbaca (panel Usage dibuka, " +
+                    "slot dibuka/ditinggalkan, atau tombol Segarkan kuota " +
+                    "saat slot hidup). Buka slotnya sebentar, lalu cek lagi."
+                textSize = 14f
+            })
+        } else {
+            container.addView(SparklineView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(90),
+                )
+                this.points = points
+                lineColor = space.color
+            })
+            val fmt = java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale("id"))
+            val first = points.first()
+            val last = points.last()
+            container.addView(TextView(this).apply {
+                text = "Sisa kuota dari ${first.percentLeft}% " +
+                    "(${fmt.format(java.util.Date(first.atMs))}) menjadi " +
+                    "${last.percentLeft}% (${fmt.format(java.util.Date(last.atMs))}). " +
+                    "${points.size} titik tercatat, maksimal " +
+                    "${QuotaHistoryLogic.MAX_POINTS}."
+                textSize = 13f
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(10) }
+            })
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Riwayat kuota ${space.name}")
+            .setView(container)
+            .setPositiveButton("Tutup", null)
+            .show()
+    }
+
+    private fun showAutoBackupDialog() {
+        val folder = AutoBackupStore.folderUri(this)
+        val enabled = AutoBackupStore.enabled(this)
+        val last = AutoBackupStore.lastRunMs(this)
+        val lastText = if (last <= 0L) "belum pernah"
+        else java.text.SimpleDateFormat("d MMM yyyy HH:mm", java.util.Locale("id"))
+            .format(java.util.Date(last))
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(16), dp(24), dp(8))
+        }
+        container.addView(TextView(this).apply {
+            text = "Backup otomatis menulis file metadata Space (sama seperti " +
+                "backup manual: nama, label, urutan, warna, ikon — tanpa " +
+                "cookie/sandi login) sekali sehari ke folder pilihanmu, " +
+                "menyimpan 7 file terakhir.\n\n" +
+                "Keadaan: " + when {
+                    folder == null -> "folder belum dipilih, fitur mati."
+                    enabled -> "aktif. Terakhir: $lastText."
+                    else -> "folder sudah dipilih, fitur mati."
+                } +
+                "\nCatatan: jam jalan bisa bergeser oleh penghemat baterai HP."
+            textSize = 14f
+        })
+        val proxyCheck = CheckBox(this).apply {
+            text = "Sertakan proxy slot (file berisi sandi proxy — jaga seperti rahasia)"
+            isChecked = AutoBackupStore.includeProxy(this@MainActivity)
+        }
+        container.addView(proxyCheck)
+        lateinit var dialog: AlertDialog
+        fun actionButton(label: String, action: () -> Unit) {
+            container.addView(Button(this).apply {
+                text = label
+                isAllCaps = false
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(8) }
+                setOnClickListener {
+                    AutoBackupStore.setIncludeProxy(
+                        this@MainActivity, proxyCheck.isChecked,
+                    )
+                    dialog.dismiss()
+                    action()
+                }
+            })
+        }
+        actionButton(if (folder == null) "Pilih folder backup" else "Ganti folder backup") {
+            launchAutoBackupDirPicker()
+        }
+        if (folder != null && !enabled) {
+            actionButton("Aktifkan backup otomatis") {
+                AutoBackupStore.setEnabled(this, true)
+                AutoBackupScheduler.schedule(this)
+                Toast.makeText(this, "Backup otomatis aktif (harian)", Toast.LENGTH_LONG).show()
+                reload()
+            }
+        }
+        if (enabled) {
+            actionButton("Matikan backup otomatis") {
+                AutoBackupStore.setEnabled(this, false)
+                AutoBackupScheduler.schedule(this)
+                Toast.makeText(this, "Backup otomatis dimatikan", Toast.LENGTH_SHORT).show()
+                reload()
+            }
+            actionButton("Backup sekarang juga") {
+                Thread {
+                    val name = AutoBackupScheduler.runNow(this)
+                    runOnUiThread {
+                        Toast.makeText(
+                            this,
+                            if (name != null) "Backup otomatis tersimpan: $name"
+                            else AutoBackupScheduler.lastError
+                                ?: "Backup otomatis gagal",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                        reload()
+                    }
+                }.start()
+            }
+        }
+        dialog = AlertDialog.Builder(this)
+            .setTitle("Backup otomatis")
+            .setView(ScrollView(this).apply { addView(container) })
+            .setNegativeButton("Tutup", null)
+            .create()
+        dialog.show()
+    }
+
+    private fun launchAutoBackupDirPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+            )
+        }
+        try {
+            startActivityForResult(intent, REQ_AUTO_BACKUP_DIR)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, "Tidak ada pemilih folder di HP ini", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun applyAutoBackupDir(uri: Uri) {
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        } catch (e: Exception) { /* izin sementara tetap bisa dipakai sesi ini */ }
+        AutoBackupStore.setFolderUri(this, uri)
+        AutoBackupStore.setEnabled(this, true)
+        AutoBackupScheduler.schedule(this)
+        Toast.makeText(
+            this, "Folder backup dipilih, backup otomatis aktif (harian)",
+            Toast.LENGTH_LONG,
+        ).show()
+        reload()
     }
 
     // ================= v0.16.6: VPN WireGuard di dalam aplikasi =================

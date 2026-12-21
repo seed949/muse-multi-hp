@@ -22,12 +22,12 @@
     <LinearLayout
         android:id="@+id/space_topbar"
         android:layout_width="match_parent"
-        android:layout_height="56dp"
+        android:layout_height="54dp"
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:paddingStart="8dp"
         android:paddingEnd="8dp"
-        android:background="#FFFFF1F6">
+        android:background="#FFFBF6F3">
 
         <TextView
             android:id="@+id/space_dot"
@@ -68,7 +68,7 @@
             android:textStyle="bold"
             android:textAllCaps="false"
             android:textColor="#FFFFFFFF"
-            android:backgroundTint="#FFD6336C" />
+            android:background="@drawable/pill_rose" />
 
         <Button
             android:id="@+id/btn_switch_account"
@@ -88,7 +88,7 @@
             android:textStyle="bold"
             android:textAllCaps="false"
             android:textColor="#FF241722"
-            android:backgroundTint="#FFFFFFFF" />
+            android:background="@drawable/pill_white" />
 
         <Button
             android:id="@+id/btn_fullscreen"
@@ -108,13 +108,25 @@
             android:textStyle="bold"
             android:textAllCaps="false"
             android:textColor="#FF241722"
-            android:backgroundTint="#FFFFFFFF"
+            android:background="@drawable/pill_white"
             android:contentDescription="Layar penuh" />
+
+        <LinearLayout
+            android:id="@+id/zoom_group"
+            android:layout_width="0dp"
+            android:layout_weight="2.05"
+            android:layout_height="40dp"
+            android:layout_marginEnd="4dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@drawable/pill_white"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp">
 
         <Button
             android:id="@+id/btn_zoom_out"
             android:layout_width="0dp"
-            android:layout_weight="0.6"
+            android:layout_weight="1"
             android:layout_height="40dp"
             android:minHeight="0dp"
             android:minWidth="0dp"
@@ -129,13 +141,13 @@
             android:textStyle="bold"
             android:textAllCaps="false"
             android:textColor="#FF241722"
-            android:backgroundTint="#FFFFFFFF"
+            android:background="@android:color/transparent"
             android:contentDescription="Perkecil halaman" />
 
         <TextView
             android:id="@+id/zoom_label"
             android:layout_width="0dp"
-            android:layout_weight="0.85"
+            android:layout_weight="1.3"
             android:layout_height="wrap_content"
             android:gravity="center"
             android:singleLine="true"
@@ -147,7 +159,7 @@
         <Button
             android:id="@+id/btn_zoom_in"
             android:layout_width="0dp"
-            android:layout_weight="0.6"
+            android:layout_weight="1"
             android:layout_height="40dp"
             android:minHeight="0dp"
             android:minWidth="0dp"
@@ -163,8 +175,10 @@
             android:textStyle="bold"
             android:textAllCaps="false"
             android:textColor="#FF241722"
-            android:backgroundTint="#FFFFFFFF"
+            android:background="@android:color/transparent"
             android:contentDescription="Perbesar halaman" />
+
+        </LinearLayout>
 
         <Button
             android:id="@+id/btn_home"
@@ -183,7 +197,7 @@
             android:textStyle="bold"
             android:textAllCaps="false"
             android:textColor="#FFFFFFFF"
-            android:backgroundTint="#FF8E2A56" />
+            android:background="@drawable/pill_plum" />
 
     </LinearLayout>
 
@@ -215,7 +229,7 @@
             android:layout_gravity="top"
             android:orientation="vertical"
             android:padding="10dp"
-            android:background="#F2FFF1F6"
+            android:background="@drawable/card_soft"
             android:visibility="gone">
 
             <TextView
@@ -264,6 +278,10 @@
             android:text="↩ Balik ke Muse"
             android:textAllCaps="false"
             android:textStyle="bold"
+            android:textColor="#FFFFFFFF"
+            android:background="@drawable/pill_rose"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
             android:visibility="gone" />
     </FrameLayout>
 

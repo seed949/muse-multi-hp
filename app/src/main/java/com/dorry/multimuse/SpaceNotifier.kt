@@ -77,6 +77,9 @@ object SpaceNotifier {
     /** Satu ID notifikasi per slot — Space menimpa notifikasinya sendiri. */
     fun notificationId(slot: Int): Int = 1000 + slot
 
+    /** ID notifikasi peringatan dini per slot (terpisah dari perubahan). */
+    fun alertNotificationId(slot: Int): Int = 2000 + slot
+
     /** True kalau aplikasi diizinkan menampilkan notifikasi (Android 13+). */
     fun areNotificationsEnabled(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
@@ -151,5 +154,38 @@ object SpaceNotifier {
         val manager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(notificationId(space.slot), notification)
+    }
+
+    /**
+     * Peringatan dini v0.17 (kuota rendah / login kedaluwarsa / tugas
+     * menunggu persetujuan). Teks spesifik karena sinyalnya memang
+     * terbaca, bukan tebakan. Ketuk = buka slotnya; persetujuan tetap
+     * Seed tekan sendiri di dalam slot.
+     */
+    fun notifyAlert(context: Context, space: Space, title: String, text: String) {
+        if (!areNotificationsEnabled(context)) return
+        ensureChannel(context, space)
+        val intent = Shortcuts.spaceIntent(context, space).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pending = PendingIntent.getActivity(
+            context,
+            5000 + space.slot,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, channelId(space.slot))
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setLargeIcon(makeLargeIcon(space))
+            .setColor(space.color)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .build()
+        val manager =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(alertNotificationId(space.slot), notification)
     }
 }

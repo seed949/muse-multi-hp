@@ -204,8 +204,11 @@ object AvatarStore {
  * waktu baca — tidak ada cookie, token, atau isi percakapan.
  */
 object SlotStateStore {
-    fun writeQuota(context: Context, slot: Int, q: com.dorry.multimuse.QuotaInfo) =
+    fun writeQuota(context: Context, slot: Int, q: com.dorry.multimuse.QuotaInfo) {
         SharedFiles.write(context, "quota_$slot.txt", com.dorry.multimuse.QuotaLogic.serialize(q))
+        // v0.17: riwayat kuota ikut dicatat di titik yang sama.
+        QuotaHistoryStore.append(context, slot, q)
+    }
 
     fun readQuota(context: Context, slot: Int): com.dorry.multimuse.QuotaInfo? =
         com.dorry.multimuse.QuotaLogic.deserialize(SharedFiles.read(context, "quota_$slot.txt"))
@@ -230,6 +233,9 @@ object SlotStateStore {
         SharedFiles.delete(context, "quota_$slot.txt")
         SharedFiles.delete(context, "tasks_$slot.txt")
         SharedFiles.delete(context, "unread_$slot.txt")
+        QuotaHistoryStore.clear(context, slot)
+        AlertStateStore.clear(context, slot)
+        ApprovalStore.clear(context, slot)
     }
 }
 
@@ -240,4 +246,199 @@ object ZoomStore {
         SharedFiles.write(context, name(slot), percent.toString())
     fun load(context: Context, slot: Int): Int =
         com.dorry.multimuse.ZoomLogic.parseStored(SharedFiles.read(context, name(slot)))
+}
+
+
+/** Riwayat kuota per slot v0.17 (waktu + persen sisa, maks 200 titik). */
+object QuotaHistoryStore {
+    private fun name(slot: Int) = "quota_history_$slot.txt"
+
+    fun read(context: Context, slot: Int): List<com.dorry.multimuse.QuotaPoint> =
+        com.dorry.multimuse.QuotaHistoryLogic.deserialize(SharedFiles.read(context, name(slot)))
+
+    fun append(context: Context, slot: Int, q: com.dorry.multimuse.QuotaInfo) {
+        val before = read(context, slot)
+        val after = com.dorry.multimuse.QuotaHistoryLogic.append(
+            before, q.readAtMs, q.percentLeft,
+        )
+        if (after !== before) {
+            SharedFiles.write(
+                context, name(slot),
+                com.dorry.multimuse.QuotaHistoryLogic.serialize(after),
+            )
+        }
+    }
+
+    fun clear(context: Context, slot: Int) = SharedFiles.delete(context, name(slot))
+}
+
+/** Keadaan peringatan dini per slot v0.17 (anti-spam). */
+object AlertStateStore {
+    private fun name(slot: Int) = "alert_state_$slot.txt"
+
+    fun read(context: Context, slot: Int): com.dorry.multimuse.AlertState =
+        com.dorry.multimuse.AlertLogic.deserialize(SharedFiles.read(context, name(slot)))
+
+    fun write(context: Context, slot: Int, state: com.dorry.multimuse.AlertState) =
+        SharedFiles.write(context, name(slot), com.dorry.multimuse.AlertLogic.serialize(state))
+
+    fun clear(context: Context, slot: Int) = SharedFiles.delete(context, name(slot))
+}
+
+/**
+ * Saklar peringatan dini v0.17, dibaca semua proses slot dari file
+ * bersama. Bawaan AKTIF; Seed bisa mematikan dari dashboard.
+ */
+object AlertPrefs {
+    private const val NAME = "alerts_enabled.txt"
+    fun enabled(context: Context): Boolean =
+        SharedFiles.read(context, NAME)?.trim() != "0"
+
+    fun setEnabled(context: Context, on: Boolean) =
+        SharedFiles.write(context, NAME, if (on) "1" else "0")
+}
+
+/**
+ * Permintaan segarkan kuota v0.17: dashboard menulis waktu permintaan,
+ * proses slot yang masih hidup melihatnya pada cek berkala berikutnya
+ * lalu menjalankan probe baca-saja. Slot yang tidur tidak dibangunkan.
+ */
+object QuotaRefreshStore {
+    private const val NAME = "quota_refresh.txt"
+    fun request(context: Context) =
+        SharedFiles.write(context, NAME, System.currentTimeMillis().toString())
+
+    fun requestedAt(context: Context): Long =
+        SharedFiles.read(context, NAME)?.trim()?.toLongOrNull() ?: 0L
+}
+
+/**
+ * Pengaturan backup otomatis v0.17: folder SAF pilihan Seed (izin
+ * persisten), aktif/tidak, sertakan proxy (hanya bila Seed mencentang
+ * sendiri), dan waktu jalan terakhir.
+ */
+object AutoBackupStore {
+    private const val PREFS = "muse_multi_auto_backup"
+
+    fun folderUri(context: Context): Uri? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("folder_uri", null)?.let { Uri.parse(it) }
+
+    fun setFolderUri(context: Context, uri: Uri?) {
+        val e = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        if (uri == null) e.remove("folder_uri") else e.putString("folder_uri", uri.toString())
+        e.apply()
+    }
+
+    fun enabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean("enabled", false)
+
+    fun setEnabled(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean("enabled", on).apply()
+    }
+
+    fun includeProxy(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean("include_proxy", false)
+
+    fun setIncludeProxy(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean("include_proxy", on).apply()
+    }
+
+    fun lastRunMs(context: Context): Long =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getLong("last_run_ms", 0L)
+
+    fun setLastRunMs(context: Context, ms: Long) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putLong("last_run_ms", ms).apply()
+    }
+}
+
+
+/**
+ * Kartu persetujuan terbaca per slot v0.17: proses slot menulis daftar
+ * kartu (id + ringkasan), dashboard menampilkannya di panel Tugas.
+ * Permintaan Setujui/Tolak dari dashboard ditulis sebagai file aksi;
+ * proses slot yang masih hidup menjalankannya dengan mencocokkan
+ * kartu yang sama, lalu menulis hasil. Slot tidur tidak dibangunkan.
+ */
+object ApprovalStore {
+    private fun cardsName(slot: Int) = "approvals_$slot.txt"
+    private fun actionName(slot: Int) = "approval_action_$slot.txt"
+    private fun resultName(slot: Int) = "approval_result_$slot.txt"
+
+    fun writeCards(
+        context: Context, slot: Int,
+        cards: List<com.dorry.multimuse.ApprovalCard>,
+    ) = SharedFiles.write(
+        context, cardsName(slot),
+        com.dorry.multimuse.ApprovalLogic.serialize(cards),
+    )
+
+    fun readCards(context: Context, slot: Int): List<com.dorry.multimuse.ApprovalCard> =
+        com.dorry.multimuse.ApprovalLogic.deserialize(
+            slot, SharedFiles.read(context, cardsName(slot)),
+        )
+
+    /** Minta proses slot menekan Setujui/Tolak pada kartu [card]. */
+    fun requestAction(
+        context: Context, card: com.dorry.multimuse.ApprovalCard, approve: Boolean,
+    ) {
+        val summary64 = android.util.Base64.encodeToString(
+            card.summary.toByteArray(Charsets.UTF_8),
+            android.util.Base64.NO_WRAP,
+        )
+        SharedFiles.write(
+            context, actionName(card.slot),
+            "${if (approve) "approve" else "reject"}|${card.id}|$summary64|" +
+                System.currentTimeMillis(),
+        )
+        SharedFiles.delete(context, resultName(card.slot))
+    }
+
+    data class ActionRequest(
+        val approve: Boolean, val cardId: String, val summary: String, val atMs: Long,
+    )
+
+    fun readAction(context: Context, slot: Int): ActionRequest? {
+        val raw = SharedFiles.read(context, actionName(slot))?.trim() ?: return null
+        val parts = raw.split("|")
+        if (parts.size != 4) return null
+        val summary = try {
+            String(
+                android.util.Base64.decode(parts[2], android.util.Base64.NO_WRAP),
+                Charsets.UTF_8,
+            )
+        } catch (e: Exception) { return null }
+        return ActionRequest(
+            approve = parts[0] == "approve",
+            cardId = parts[1],
+            summary = summary,
+            atMs = parts[3].toLongOrNull() ?: 0L,
+        )
+    }
+
+    fun clearAction(context: Context, slot: Int) =
+        SharedFiles.delete(context, actionName(slot))
+
+    /** Hasil aksi: "ok" / "notfound" / "ambiguous" + waktu. */
+    fun writeResult(context: Context, slot: Int, result: String) =
+        SharedFiles.write(
+            context, resultName(slot),
+            "$result|${System.currentTimeMillis()}",
+        )
+
+    fun readResult(context: Context, slot: Int): String? =
+        SharedFiles.read(context, resultName(slot))
+            ?.substringBefore('|')?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun clear(context: Context, slot: Int) {
+        SharedFiles.delete(context, cardsName(slot))
+        SharedFiles.delete(context, actionName(slot))
+        SharedFiles.delete(context, resultName(slot))
+    }
 }

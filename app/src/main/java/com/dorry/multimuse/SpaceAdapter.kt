@@ -32,7 +32,11 @@ class SpaceAdapter(
     var loginState: (Space) -> LoginState = { LoginState.UNKNOWN }
     /** v0.16: kuota terbaca + badge balasan baru per slot. */
     var quota: (Space) -> QuotaInfo? = { null }
+    /** v0.17: riwayat kuota untuk grafik kecil di kartu. */
+    var quotaHistory: (Space) -> List<QuotaPoint> = { emptyList() }
     var unread: (Space) -> Int = { 0 }
+    /** v0.17: cache avatar supaya tidak decode PNG tiap kartu digambar. */
+    private val avatarCache = mutableMapOf<String, android.graphics.Bitmap?>()
     /** Dipanggil saat pegangan ≡ disentuh — MainActivity mulai drag. */
     var onDragStart: ((RecyclerView.ViewHolder) -> Unit)? = null
 
@@ -44,6 +48,7 @@ class SpaceAdapter(
         val url: TextView = view.findViewById(R.id.space_url)
         val drag: TextView = view.findViewById(R.id.space_drag)
         val chevron: TextView = view.findViewById(R.id.space_chevron)
+        val sparkline: SparklineView = view.findViewById(R.id.space_sparkline)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
@@ -62,7 +67,11 @@ class SpaceAdapter(
             cornerRadius = 18f * density
             setColor(cardColor)
         }
-        val bitmap = AvatarStore.load(holder.itemView.context, space.avatarFile)
+        val bitmap = if (space.avatarFile.isEmpty()) null else {
+            avatarCache.getOrPut(space.avatarFile) {
+                AvatarStore.load(holder.itemView.context, space.avatarFile)
+            }
+        }
         if (bitmap != null) {
             holder.avatar.setImageBitmap(bitmap)
             holder.avatar.visibility = View.VISIBLE
@@ -98,6 +107,11 @@ class SpaceAdapter(
         val badge = BadgeLogic.label(unread(space))
         holder.url.text = QuotaLogic.label(quota(space)) +
             (if (badge.isNotEmpty()) "  $badge" else "")
+        val history = quotaHistory(space)
+        holder.sparkline.points = history
+        holder.sparkline.lineColor = space.color
+        holder.sparkline.visibility =
+            if (history.size >= 2) View.VISIBLE else View.GONE
         holder.status.setTextColor(mutedColor)
         holder.url.setTextColor(mutedColor)
         holder.chevron.setTextColor(mutedColor)
@@ -110,7 +124,7 @@ class SpaceAdapter(
         val longClick = View.OnLongClickListener { onLongPress(space); true }
         listOf<View>(
             holder.itemView, holder.avatar, holder.icon, holder.name,
-            holder.status, holder.url, holder.chevron,
+            holder.status, holder.url, holder.chevron, holder.sparkline,
         ).forEach { v ->
             v.setOnClickListener(click)
             v.setOnLongClickListener(longClick)
