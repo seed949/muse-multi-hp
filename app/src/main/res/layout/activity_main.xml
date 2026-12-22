@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Dashboard v0.16.8-rapi: hierarki jelas, jarak kelipatan 4/8dp,
-     radius konsisten (kartu 18, tombol 14, strip 16), semua tombol
-     alat seragam 5 kolom x 2 baris. Semua ID lama dipertahankan. -->
+     radius konsisten (kartu 18, tombol 14, strip 16), v0.17.2 alat disatukan
+     di satu tombol Menu berpanel. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root"
     android:layout_width="match_parent"
@@ -33,6 +33,14 @@
         android:paddingTop="16dp"
         android:paddingBottom="96dp">
 
+        <!-- v0.17.2: blok kepala; di tema gambar sendiri diberi
+             lapisan lembut supaya judul/petunjuk tetap terbaca. -->
+        <LinearLayout
+            android:id="@+id/header_block"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
         <TextView
             android:id="@+id/title"
             android:layout_width="wrap_content"
@@ -52,6 +60,7 @@
             android:textSize="13sp"
             android:lineSpacingMultiplier="1.15"
             android:textColor="#FF7A6472" />
+        </LinearLayout>
 
         <!-- Strip ringkasan kompak: label kecil + isi satu-dua baris. -->
         <LinearLayout
@@ -101,48 +110,59 @@
             android:paddingEnd="14dp"
             android:textSize="14sp" />
 
-        <!-- v0.17: filter login + urutan tampilan + segarkan kuota. -->
-        <HorizontalScrollView
+        <!-- v0.17.2: chip dua baris penuh, tidak kepotong tepi kanan
+             (dulu gulir horizontal). Baris 1 filter, baris 2 urut+kuota. -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:scrollbars="none">
+            android:orientation="horizontal">
 
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
+            <Button
+                android:id="@+id/chip_filter_all"
+                style="@style/ChipButton"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:text="Semua" />
 
-                <Button
-                    android:id="@+id/chip_filter_all"
-                    style="@style/ChipButton"
-                    android:text="Semua" />
+            <Button
+                android:id="@+id/chip_filter_in"
+                style="@style/ChipButton"
+                android:layout_width="0dp"
+                android:layout_weight="1.3"
+                android:layout_marginStart="6dp"
+                android:text="Sudah login" />
 
-                <Button
-                    android:id="@+id/chip_filter_in"
-                    style="@style/ChipButton"
-                    android:layout_marginStart="6dp"
-                    android:text="Sudah login" />
+            <Button
+                android:id="@+id/chip_filter_out"
+                style="@style/ChipButton"
+                android:layout_width="0dp"
+                android:layout_weight="1.3"
+                android:layout_marginStart="6dp"
+                android:text="Belum login" />
+        </LinearLayout>
 
-                <Button
-                    android:id="@+id/chip_filter_out"
-                    style="@style/ChipButton"
-                    android:layout_marginStart="6dp"
-                    android:text="Belum login" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
 
-                <Button
-                    android:id="@+id/btn_sort_mode"
-                    style="@style/ChipButton"
-                    android:layout_marginStart="12dp"
-                    android:text="Urut: Manual" />
+            <Button
+                android:id="@+id/btn_sort_mode"
+                style="@style/ChipButton"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:text="Urut: Manual" />
 
-                <Button
-                    android:id="@+id/btn_refresh_quota"
-                    style="@style/ChipButton"
-                    android:layout_marginStart="6dp"
-                    android:text="↻ Segarkan kuota" />
-            </LinearLayout>
-        </HorizontalScrollView>
+            <Button
+                android:id="@+id/btn_refresh_quota"
+                style="@style/ChipButton"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:text="↻ Segarkan kuota" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/empty_state"
@@ -193,126 +213,18 @@
                 android:textAllCaps="false" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/tools_label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:layout_marginBottom="6dp"
-            android:text="ALAT"
-            android:textSize="11sp"
+        <!-- v0.17.2: semua alat disatukan di satu tombol Menu;
+             klik membuka panel berkelompok (permintaan Seed). -->
+        <Button
+            android:id="@+id/btn_menu"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="8dp"
+            android:text="☰ Menu"
+            android:textSize="15sp"
             android:textStyle="bold"
-            android:letterSpacing="0.12"
-            android:textColor="#FF7A6472" />
-
-        <!-- Grid alat seragam: 5 kolom x 2 baris, ukuran & gaya sama. -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/btn_theme"
-                style="@style/ToolButton"
-                android:text="🎨&#10;Tema"
-                android:contentDescription="Tema dashboard" />
-
-            <Button
-                android:id="@+id/btn_lock_settings"
-                style="@style/ToolButton"
-                android:layout_marginStart="6dp"
-                android:text="🔒&#10;Kunci"
-                android:contentDescription="Kunci aplikasi" />
-
-            <Button
-                android:id="@+id/btn_backup"
-                style="@style/ToolButton"
-                android:layout_marginStart="6dp"
-                android:text="💾&#10;Backup"
-                android:contentDescription="Backup Space" />
-
-            <Button
-                android:id="@+id/btn_download_dir"
-                style="@style/ToolButton"
-                android:layout_marginStart="6dp"
-                android:text="⬇️&#10;Unduhan"
-                android:contentDescription="Folder unduhan" />
-
-            <Button
-                android:id="@+id/btn_restore"
-                style="@style/ToolButton"
-                android:layout_marginStart="6dp"
-                android:text="♻️&#10;Pulihkan"
-                android:contentDescription="Pulihkan dari backup" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_marginTop="6dp">
-
-            <Button
-                android:id="@+id/btn_best_quota"
-                style="@style/ToolButton"
-                android:text="📊&#10;Kuota"
-                android:contentDescription="Buka slot kuota terbanyak" />
-
-            <Button
-                android:id="@+id/btn_task_panel"
-                style="@style/ToolButton"
-                android:layout_marginStart="6dp"
-                android:text="🗂️&#10;Tugas"
-                android:contentDescription="Panel tugas" />
-
-            <Button
-                android:id="@+id/btn_ram"
-                style="@style/ToolButton"
-                android:layout_marginStart="6dp"
-                android:text="🧠&#10;RAM"
-                android:contentDescription="Pemakaian RAM" />
-
-            <Button
-                android:id="@+id/btn_update"
-                style="@style/ToolButton"
-                android:layout_marginStart="6dp"
-                android:text="🔄&#10;Update"
-                android:contentDescription="Cek update aplikasi" />
-
-            <Button
-                android:id="@+id/btn_vpn"
-                style="@style/ToolButton"
-                android:layout_marginStart="6dp"
-                android:text="🛡️&#10;VPN"
-                android:contentDescription="VPN aplikasi" />
-        </LinearLayout>
-
-        <!-- v0.17: peringatan dini + backup otomatis. -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_marginTop="6dp">
-
-            <Button
-                android:id="@+id/btn_alerts"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
-                android:text="🔔 Peringatan: Aktif"
-                android:textSize="13sp"
-                android:textAllCaps="false" />
-
-            <Button
-                android:id="@+id/btn_auto_backup"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
-                android:layout_marginStart="6dp"
-                android:text="🕐 Backup otomatis: Mati"
-                android:textSize="13sp"
-                android:textAllCaps="false" />
-        </LinearLayout>
+            android:textAllCaps="false"
+            android:contentDescription="Menu alat" />
     </LinearLayout>
 
     <!-- Dock melayang: pindah slot cepat, selalu di atas daftar. -->

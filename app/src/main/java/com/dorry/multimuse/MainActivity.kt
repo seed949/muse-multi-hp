@@ -118,20 +118,12 @@ class MainActivity : Activity() {
         recycler.adapter = adapter
 
         findViewById<Button>(R.id.btn_add_space).setOnClickListener { showAddDialog() }
-        findViewById<Button>(R.id.btn_lock_settings).setOnClickListener { showLockSettings() }
-        findViewById<Button>(R.id.btn_backup).setOnClickListener { showBackupInfo() }
-        findViewById<Button>(R.id.btn_restore).setOnClickListener { launchRestorePicker() }
+        // v0.17.2: semua alat di satu tombol Menu berpanel.
+        findViewById<Button>(R.id.btn_menu).setOnClickListener { showToolsMenu() }
         // Seed 16 Des 2026: diskusi pindah ke Discord biar bisa online
         // bareng. Tombol ini hanya membuka Discord (aplikasi bila ada,
         // browser bila tidak) — TANPA token bot di APK.
         findViewById<Button>(R.id.btn_diskusi).setOnClickListener { openDiscord() }
-        findViewById<Button>(R.id.btn_theme).setOnClickListener { showThemeDialog() }
-        findViewById<Button>(R.id.btn_download_dir).setOnClickListener { showDownloadDirDialog() }
-        findViewById<Button>(R.id.btn_best_quota).setOnClickListener { openBestQuota() }
-        findViewById<Button>(R.id.btn_task_panel).setOnClickListener { showTaskPanel() }
-        findViewById<Button>(R.id.btn_ram).setOnClickListener { showRam() }
-        findViewById<Button>(R.id.btn_update).setOnClickListener { UpdateManager.check(this) }
-        findViewById<Button>(R.id.btn_vpn).setOnClickListener { showVpnDialog() }
         sortMode = DashboardSortLogic.parseSort(
             getSharedPreferences("muse_multi_settings", MODE_PRIVATE)
                 .getString("sort_mode", null),
@@ -161,19 +153,6 @@ class MainActivity : Activity() {
             ).show()
             // Beri waktu probe slot hidup menulis, lalu gambar ulang.
             findViewById<View>(R.id.root).postDelayed({ reload() }, 2500)
-        }
-        findViewById<Button>(R.id.btn_alerts).setOnClickListener {
-            val on = !AlertPrefs.enabled(this)
-            AlertPrefs.setEnabled(this, on)
-            Toast.makeText(
-                this,
-                if (on) "Peringatan dini aktif" else "Peringatan dini dimatikan",
-                Toast.LENGTH_SHORT,
-            ).show()
-            reload()
-        }
-        findViewById<Button>(R.id.btn_auto_backup).setOnClickListener {
-            showAutoBackupDialog()
         }
         AutoBackupScheduler.schedule(this)
         setupSearch(recycler)
@@ -301,21 +280,13 @@ class MainActivity : Activity() {
         refreshSummary()
         buildDock()
         applyTheme()
-        findViewById<Button>(R.id.btn_lock_settings).text =
-            if (LockStore.isEnabled(this)) "🔒\nKunci: Aktif" else "🔓\nKunci: Mati"
         findViewById<Button>(R.id.btn_sort_mode).text =
             DashboardSortLogic.sortLabel(sortMode)
-        findViewById<Button>(R.id.btn_alerts).text =
-            if (AlertPrefs.enabled(this)) "🔔 Peringatan: Aktif"
-            else "🔕 Peringatan: Mati"
-        findViewById<Button>(R.id.btn_auto_backup).text =
-            if (AutoBackupStore.enabled(this) &&
-                AutoBackupStore.folderUri(this) != null
-            ) "🕐 Backup otomatis: Aktif" else "🕐 Backup otomatis: Mati"
         refreshFilterChips()
+        // v0.17.2: lencana persetujuan menunggu kini di tombol Menu;
+        // angka yang sama tampil di entri Tugas dalam panel.
         val waitingCards = spaces.sumOf { ApprovalStore.readCards(this, it.slot).size }
-        findViewById<Button>(R.id.btn_task_panel).text =
-            "🗂️" + ApprovalLogic.badgeLabel(waitingCards) + "\nTugas"
+        findViewById<Button>(R.id.btn_menu).text = MenuLogic.menuButtonLabel(waitingCards)
         Shortcuts.refresh(this)
     }
 
@@ -850,6 +821,139 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * v0.17.2 (permintaan Seed): semua alat disatukan di satu tombol
+     * Menu. Klik membuka panel berkelompok; tiap entri menjalankan
+     * fungsi lama yang sama persis, hanya tempatnya pindah.
+     */
+    private fun showToolsMenu() {
+        val dark = DashboardPrefs.theme(this) == DashboardTheme.DARK
+        val waiting = spaces.sumOf { ApprovalStore.readCards(this, it.slot).size }
+        val root = PanelUi.container(this, dark, "Menu")
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        lateinit var dialog: AlertDialog
+
+        fun stateOf(id: String): String = when (id) {
+            "lock" -> if (LockStore.isEnabled(this)) "Aktif" else "Mati"
+            "alerts" -> if (AlertPrefs.enabled(this)) "Aktif" else "Mati"
+            "auto_backup" -> if (AutoBackupStore.enabled(this) &&
+                AutoBackupStore.folderUri(this) != null
+            ) "Aktif" else "Mati"
+            "task_panel" -> MenuLogic.taskStateLabel(waiting)
+            else -> ""
+        }
+
+        fun runEntry(id: String) {
+            when (id) {
+                "theme" -> showThemeDialog()
+                "lock" -> showLockSettings()
+                "backup" -> showBackupInfo()
+                "restore" -> launchRestorePicker()
+                "auto_backup" -> showAutoBackupDialog()
+                "download_dir" -> showDownloadDirDialog()
+                "best_quota" -> openBestQuota()
+                "task_panel" -> showTaskPanel()
+                "ram" -> showRam()
+                "vpn" -> showVpnDialog()
+                "update" -> UpdateManager.check(this)
+            }
+        }
+
+        MenuLogic.groups.forEach { group ->
+            list.addView(TextView(this).apply {
+                text = group.uppercase()
+                textSize = 11f
+                letterSpacing = 0.12f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(PanelUi.mutedColor(dark))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(14); bottomMargin = dp(6) }
+            })
+            MenuLogic.entriesIn(group).forEach { entry ->
+                val row = PanelUi.card(this, dark)
+                row.layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = dp(6) }
+                row.minimumHeight = dp(52)
+                row.addView(TextView(this).apply {
+                    text = entry.icon + "  " + entry.label
+                    textSize = 15f
+                    setTextColor(PanelUi.titleColor(dark))
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                    )
+                })
+                val state = TextView(this).apply {
+                    textSize = 12f
+                    setTypeface(null, Typeface.BOLD)
+                    setPadding(dp(10), dp(4), dp(10), dp(4))
+                }
+                fun paintState() {
+                    val value = stateOf(entry.id)
+                    state.text = value
+                    state.visibility = if (value.isEmpty()) View.GONE else View.VISIBLE
+                    val (bg, fg) = when {
+                        entry.id == "task_panel" -> 0xFFFCE4EC.toInt() to 0xFFC2185B.toInt()
+                        value == "Aktif" -> 0xFFE2F2E4.toInt() to 0xFF2E7D32.toInt()
+                        dark -> 0xFF3A2F42.toInt() to 0xFFB9A6B8.toInt()
+                        else -> 0xFFF1E6EA.toInt() to 0xFF8A7A7E.toInt()
+                    }
+                    state.background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(999).toFloat()
+                        setColor(bg)
+                    }
+                    state.setTextColor(fg)
+                }
+                paintState()
+                row.addView(state)
+                // Riak sentuh halus di seluruh baris.
+                val ripple = android.util.TypedValue()
+                theme.resolveAttribute(
+                    android.R.attr.selectableItemBackground, ripple, true,
+                )
+                row.foreground = getDrawable(ripple.resourceId)
+                row.addView(TextView(this).apply {
+                    text = "  ›"
+                    textSize = 16f
+                    setTextColor(PanelUi.mutedColor(dark))
+                })
+                row.setOnClickListener {
+                    if (entry.id == "alerts") {
+                        // Saklar: panel tetap terbuka, keterangan berubah.
+                        val on = !AlertPrefs.enabled(this)
+                        AlertPrefs.setEnabled(this, on)
+                        paintState()
+                        Toast.makeText(
+                            this,
+                            if (on) "Peringatan dini aktif"
+                            else "Peringatan dini dimatikan",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        reload()
+                    } else {
+                        dialog.dismiss()
+                        runEntry(entry.id)
+                    }
+                }
+                list.addView(row)
+            }
+        }
+
+        val scroll = ScrollView(this).apply { addView(list) }
+        root.addView(scroll)
+        root.addView(PanelUi.spacer(this, 12))
+        root.addView(PanelUi.primaryButton(this, "Tutup") { dialog.dismiss() })
+        dialog = AlertDialog.Builder(this).setView(root).create()
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setWindowAnimations(R.style.MenuDialogAnimation)
+    }
+
     private fun showThemeDialog() {
         val labels = arrayOf("Pink (khas Seed)", "Gelap", "Terang", "Gambar sendiri…")
         val current = when (DashboardPrefs.theme(this)) {
@@ -932,6 +1036,21 @@ class MainActivity : Activity() {
         val cardColor = if (dark) 0xFF241D2B.toInt() else 0xFFFFFFFF.toInt()
         title.setTextColor(titleColor)
         subtitle.setTextColor(mutedColor)
+        // v0.17.2: di tema gambar sendiri, kepala dashboard diberi
+        // lapisan lembut supaya petunjuk tidak tertutup gambar latar.
+        findViewById<LinearLayout>(R.id.header_block).apply {
+            if (theme == DashboardTheme.CUSTOM) {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(18).toFloat()
+                    setColor(0xCCFFF7FA.toInt())
+                }
+                setPadding(dp(14), dp(10), dp(14), dp(12))
+            } else {
+                background = null
+                setPadding(0, 0, 0, 0)
+            }
+        }
         summaryText.setTextColor(titleColor)
         summaryCard.background = if (dark) GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -941,7 +1060,6 @@ class MainActivity : Activity() {
         findViewById<TextView>(R.id.summary_title).setTextColor(
             if (dark) 0xFFD9A0AE.toInt() else 0xFFA84A63.toInt(),
         )
-        findViewById<TextView>(R.id.tools_label).setTextColor(mutedColor)
         findViewById<EditText>(R.id.search_box).apply {
             background = if (dark) GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -963,13 +1081,7 @@ class MainActivity : Activity() {
             elevation = dp(2).toFloat()
         }
         styleButton(R.id.btn_diskusi, 0xFF6B6FA8.toInt(), Color.WHITE)
-        listOf(
-            R.id.btn_theme, R.id.btn_lock_settings, R.id.btn_backup,
-            R.id.btn_restore, R.id.btn_download_dir,
-            R.id.btn_best_quota, R.id.btn_task_panel, R.id.btn_ram,
-            R.id.btn_update, R.id.btn_vpn, R.id.btn_alerts, R.id.btn_auto_backup,
-        )
-            .forEach { styleButton(it, cardColor, titleColor) }
+        styleButton(R.id.btn_menu, cardColor, titleColor)
     }
 
     private fun styleButton(id: Int, bg: Int, fg: Int) {

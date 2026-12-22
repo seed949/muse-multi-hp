@@ -40,4 +40,9 @@
         <item name="android:minWidth">0dp</item>
         <item name="android:minHeight">0dp</item>
     </style>
+    <!-- v0.17.2: animasi buka/tutup panel Menu. -->
+    <style name="MenuDialogAnimation">
+        <item name="android:windowEnterAnimation">@anim/menu_panel_enter</item>
+        <item name="android:windowExitAnimation">@anim/menu_panel_exit</item>
+    </style>
 </resources>
