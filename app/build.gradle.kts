@@ -72,12 +72,20 @@ val generateLauncherIcons = tasks.register("generateLauncherIcons") {
         // Gradle (bentrok ekstensi "java" dan import-nya tidak
         // ter-resolve di CI), jadi AWT/ImageIO diakses lewat refleksi.
         fun cls(name: String): Class<*> = Class.forName(name)
-        fun Any.call(name: String, vararg args: Any?): Any? {
-            val m = javaClass.methods.first {
+        // Metode harus dicari di kelas publik pemiliknya (BufferedImage,
+        // Graphics, Color), BUKAN di kelas runtime objeknya: objek
+        // Graphics runtime-nya sun.java2d.SunGraphics2D dan metode
+        // override seperti dispose/setColor/fillRect terdaftar dengan
+        // declaring class sun.* yang tidak diekspor modul java.desktop,
+        // jadi pencarian di javaClass gagal / ditolak aksesnya.
+        // (Dibuktikan lokal dengan JDK 21 + file logo asli, 22 Des 2026.)
+        fun Any.callOn(owner: Class<*>, name: String, vararg args: Any?): Any? {
+            val m = owner.methods.first {
                 it.name == name && it.parameterCount == args.size
             }
             return m.invoke(this, *args)
         }
+        val graphicsCls = cls("java.awt.Graphics")
         val bufferedImageCls = cls("java.awt.image.BufferedImage")
         val typeRgb = bufferedImageCls.getField("TYPE_INT_RGB").getInt(null)
         val typeArgb = bufferedImageCls.getField("TYPE_INT_ARGB").getInt(null)
@@ -99,9 +107,9 @@ val generateLauncherIcons = tasks.register("generateLauncherIcons") {
         val hintsCls = cls("java.awt.RenderingHints")
         val hintKey = hintsCls.getField("KEY_INTERPOLATION").get(null)
         val hintValue = hintsCls.getField("VALUE_INTERPOLATION_BICUBIC").get(null)
-        fun graphics(img: Any): Any = img.call("createGraphics")!!
+        fun graphics(img: Any): Any = img.callOn(bufferedImageCls, "createGraphics")!!
         fun drawScaled(g: Any, src: Any, w: Int, h: Int) {
-            val m = g.javaClass.getMethod(
+            val m = cls("java.awt.Graphics").getMethod(
                 "drawImage", cls("java.awt.Image"),
                 Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
                 Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
@@ -110,7 +118,7 @@ val generateLauncherIcons = tasks.register("generateLauncherIcons") {
             m.invoke(g, src, 0, 0, w, h, null)
         }
         fun setHint(g: Any) {
-            val m = g.javaClass.getMethod(
+            val m = cls("java.awt.Graphics2D").getMethod(
                 "setRenderingHint", cls("java.awt.RenderingHints\$Key"),
                 Any::class.java
             )
@@ -136,10 +144,10 @@ val generateLauncherIcons = tasks.register("generateLauncherIcons") {
         val master: Any = imageIoCls
             .getMethod("read", cls("java.io.InputStream"))
             .invoke(null, byteStream)!!
-        val masterWidth = master.call("getWidth") as Int
+        val masterWidth = master.callOn(bufferedImageCls, "getWidth") as Int
         // Crop maskot: x mulai 9,25%, sisi 81,5% dari gambar sumber.
         val side = (masterWidth * 0.815).toInt()
-        val crop = master.call(
+        val crop = master.callOn(bufferedImageCls,
             "getSubimage", (masterWidth * 0.0925).toInt(), 0, side, side
         )!!
         // Komposisi foreground adaptive 1024px.
@@ -147,19 +155,35 @@ val generateLauncherIcons = tasks.register("generateLauncherIcons") {
         val composed = newImage(canvas, canvas, typeRgb)
         val bg = newColor(0x36, 0x0E, 0x31)
         val g0 = graphics(composed)
-        g0.call("setColor", bg)
-        g0.call("fillRect", 0, 0, canvas, canvas)
-        g0.call("dispose")
+        g0.callOn(graphicsCls, "setColor", bg)
+        g0.callOn(graphicsCls, "fillRect", 0, 0, canvas, canvas)
+        g0.callOn(graphicsCls, "dispose")
         val n = (canvas * 0.68).toInt()
         val scaled = newImage(n, n, typeRgb)
         val g1 = graphics(scaled)
         setHint(g1)
         drawScaled(g1, crop, n, n)
-        g1.call("dispose")
+        g1.callOn(graphicsCls, "dispose")
         val off = (canvas - n) / 2
-        val bgR = bg.call("getRed") as Int
-        val bgG = bg.call("getGreen") as Int
-        val bgB = bg.call("getBlue") as Int
+        val bgR = bg.callOn(colorCls, "getRed") as Int
+        val bgG = bg.callOn(colorCls, "getGreen") as Int
+        val bgB = bg.callOn(colorCls, "getBlue") as Int
+        // Piksel diambil/ditulis massal sekali jalan, bukan refleksi
+        // per piksel (696x696 panggilan refleksi + scan metode tiap
+        // panggilan itu lambat dan rapuh di CI).
+        val intType = Int::class.javaPrimitiveType
+        val bulkGet = bufferedImageCls.getMethod(
+            "getRGB", intType, intType, intType, intType,
+            IntArray::class.java, intType, intType
+        )
+        val bulkSet = bufferedImageCls.getMethod(
+            "setRGB", intType, intType, intType, intType,
+            IntArray::class.java, intType, intType
+        )
+        val srcPixels = IntArray(n * n)
+        bulkGet.invoke(scaled, 0, 0, n, n, srcPixels, 0, n)
+        val dstPixels = IntArray(canvas * canvas)
+        bulkGet.invoke(composed, 0, 0, canvas, canvas, dstPixels, 0, canvas)
         for (y in 0 until n) {
             for (x in 0 until n) {
                 val dx = x - n / 2
@@ -174,20 +198,18 @@ val generateLauncherIcons = tasks.register("generateLauncherIcons") {
                     else -> 1.0 - (d - 0.78) / 0.22
                 }
                 if (a <= 0.0) continue
-                // Warna asli diambil dari nilai RGB piksel langsung.
-                val rgb = scaled.call("getRGB", x, y) as Int
+                val rgb = srcPixels[y * n + x]
                 val r = (((rgb shr 16) and 0xFF) * a + bgR * (1 - a)).toInt()
                 val gg = (((rgb shr 8) and 0xFF) * a + bgG * (1 - a)).toInt()
                 val b = ((rgb and 0xFF) * a + bgB * (1 - a)).toInt()
-                composed.call(
-                    "setRGB", off + x, off + y,
-                    newColor(r, gg, b).call("getRGB") as Int
-                )
+                dstPixels[(off + y) * canvas + (off + x)] =
+                    (r shl 16) or (gg shl 8) or b
             }
         }
+        bulkSet.invoke(composed, 0, 0, canvas, canvas, dstPixels, 0, canvas)
         // Legacy: viewport tengah 72/108 dari komposisi yang sama.
         val view = (canvas * 72 / 108)
-        val legacy = composed.call(
+        val legacy = composed.callOn(bufferedImageCls,
             "getSubimage", (canvas - view) / 2, (canvas - view) / 2, view, view
         )!!
         fun resize(src: Any, size: Int, round: Boolean): Any {
@@ -207,18 +229,18 @@ val generateLauncherIcons = tasks.register("generateLauncherIcons") {
                         0.0, 0.0,
                         (size * ss).toDouble(), (size * ss).toDouble()
                     )
-                g.javaClass
+                cls("java.awt.Graphics")
                     .getMethod("setClip", cls("java.awt.Shape"))
                     .invoke(g, ellipse)
             }
             drawScaled(g, src, size * ss, size * ss)
-            g.call("dispose")
+            g.callOn(graphicsCls, "dispose")
             if (ss == 1) return big
             val out = newImage(size, size, typeArgb)
             val g2 = graphics(out)
             setHint(g2)
             drawScaled(g2, big, size, size)
-            g2.call("dispose")
+            g2.callOn(graphicsCls, "dispose")
             return out
         }
         val densities = mapOf(
