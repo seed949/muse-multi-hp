@@ -44,6 +44,7 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import com.dorry.multimuse.data.AlertPrefs
 import com.dorry.multimuse.data.ApprovalStore
+import com.dorry.multimuse.data.AutoApproveStore
 import com.dorry.multimuse.data.AlertStateStore
 import com.dorry.multimuse.data.LoginStatusStore
 import com.dorry.multimuse.data.QuotaRefreshStore
@@ -167,9 +168,12 @@ open class SpaceActivity : Activity() {
     private val approvalChecker = object : Runnable {
         override fun run() {
             checkApprovalAction()
+            maybeAutoApprove()
             approvalHandler.postDelayed(this, 5_000L)
         }
     }
+    /** v0.18: id kartu yang baru diklik otomatis (anti klik ganda). */
+    private var autoClickedAtById: Map<String, Long> = emptyMap()
     private val notifChecker = object : Runnable {
         override fun run() {
             checkBadges()
@@ -237,7 +241,7 @@ open class SpaceActivity : Activity() {
                 "var btns=document.querySelectorAll('button,[role=\"button\"]');" +
                 "for(var i=0;i<btns.length;i++){var t=(btns[i].innerText||'')" +
                 ".trim().toLowerCase();" +
-                "if(!/^(approve|allow|setujui|izinkan|ya,? lanjutkan)$/.test(t))continue;" +
+                "if(!/^(approve|allow once|allow|setujui sekali|setujui|izinkan sekali|izinkan|ya,? lanjutkan)$/.test(t))continue;" +
                 "var el=btns[i];var card=null;" +
                 "for(var d=0;d<6&&el;d++){el=el.parentElement;" +
                 "if(el&&(el.innerText||'').trim().length>=20){card=el;break}}" +
@@ -258,7 +262,7 @@ open class SpaceActivity : Activity() {
                 summary.replace(Regex("\\s+"), " ").trim().take(80).lowercase(),
             )
             val labels = if (approve) {
-                "/^(approve|allow|setujui|izinkan|ya,? lanjutkan)$/"
+                "/^(approve|allow once|allow|setujui sekali|setujui|izinkan sekali|izinkan|ya,? lanjutkan)$/"
             } else {
                 "/^(reject|deny|tolak|batalkan|tidak)$/"
             }
@@ -274,6 +278,42 @@ open class SpaceActivity : Activity() {
                 "var txt=(card.innerText||'').replace(/\\s+/g,' ')" +
                 ".trim().toLowerCase();" +
                 "if(txt.indexOf(needle)===0)hits.push(btns[i])}" +
+                "if(hits.length===0)return 'notfound';" +
+                "if(hits.length>1)return 'ambiguous';" +
+                "hits[0].click();return 'ok'}catch(e){return 'notfound'}})()"
+        }
+
+        /**
+         * Klik otomatis v0.18, jauh lebih ketat dari klik manual:
+         * hanya tombol SEKALI persis (Allow once/Izinkan sekali/Allow/
+         * Izinkan/Setujui/Approve — tidak pernah Always allow), hanya
+         * bila kartu yang sama juga punya tombol Tolak/Deny, dan hanya
+         * bila tepat satu tombol seperti itu. Ambigu = tidak klik.
+         * Keputusan boleh/tidak sudah dibuat AutoApproveLogic di
+         * Kotlin; JS ini hanya memastikan tombol yang ditekan benar.
+         */
+        private fun jsAutoApprovalClick(summary: String): String {
+            val needle = org.json.JSONObject.quote(
+                summary.replace(Regex("\\s+"), " ").trim().take(80).lowercase(),
+            )
+            return "(function(){try{var needle=$needle;" +
+                "var once={'allow once':1,'allow':1,'approve':1," +
+                "'izinkan sekali':1,'izinkan':1,'setujui sekali':1,'setujui':1};" +
+                "var deny={'deny':1,'reject':1,'tolak':1,'batalkan':1,'tidak':1};" +
+                "var btns=document.querySelectorAll('button,[role=\"button\"]');" +
+                "var hits=[];" +
+                "for(var i=0;i<btns.length;i++){var t=(btns[i].innerText||'')" +
+                ".trim().toLowerCase();if(!once[t])continue;" +
+                "var el=btns[i];var card=null;" +
+                "for(var d=0;d<8&&el;d++){el=el.parentElement;" +
+                "if(!el)break;var tx=(el.innerText||'').replace(/\\s+/g,' ')" +
+                ".trim().toLowerCase();if(tx.indexOf(needle)!==0)continue;" +
+                "var inner=el.querySelectorAll('button,[role=\"button\"]');" +
+                "var hasDeny=false;for(var j=0;j<inner.length;j++){" +
+                "var lt=(inner[j].innerText||'').trim().toLowerCase();" +
+                "if(deny[lt]){hasDeny=true;break}}" +
+                "if(hasDeny){card=el;break}}" +
+                "if(card&&hits.indexOf(btns[i])<0)hits.push(btns[i])}" +
                 "if(hits.length===0)return 'notfound';" +
                 "if(hits.length>1)return 'ambiguous';" +
                 "hits[0].click();return 'ok'}catch(e){return 'notfound'}})()"
@@ -1120,18 +1160,106 @@ open class SpaceActivity : Activity() {
     private fun probeApprovals() {
         try {
             webView.evaluateJavascript(JS_APPROVAL_PROBE) { raw ->
-                val summaries = try {
-                    val arr = org.json.JSONArray(
-                        org.json.JSONArray("[$raw]").optString(0, "[]"),
-                    )
-                    List(arr.length()) { arr.optString(it) }
-                } catch (e: Exception) { emptyList() }
-                val cards = summaries.mapNotNull { ApprovalLogic.card(slot, it) }
+                val cards = parseApprovalSummaries(raw)
+                    .mapNotNull { ApprovalLogic.card(slot, it) }
                     .distinctBy { it.id }
                 ApprovalStore.writeCards(this, slot, cards)
             }
         } catch (e: Exception) {
             // WebView mati — daftar lama dibiarkan, dashboard jujur soal tidur.
+        }
+    }
+
+    private fun parseApprovalSummaries(raw: String?): List<String> = try {
+        val arr = org.json.JSONArray(
+            org.json.JSONArray("[$raw]").optString(0, "[]"),
+        )
+        List(arr.length()) { arr.optString(it) }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    /**
+     * Auto-approve aman v0.18. Jalan di loop 5 detik yang sudah ada,
+     * tapi hanya benar-benar memprobe halaman bila slot ini sedang
+     * aktif (master menyala + belum kedaluwarsa) dan punya aturan
+     * menyala. Selain itu tidak ada kerja tambahan sama sekali.
+     * Keputusan murni di AutoApproveLogic (fail-closed); di sini hanya
+     * gerbang origin https muse.ai persis + klik tombol sekali.
+     */
+    private fun maybeAutoApprove() {
+        try {
+            val now = System.currentTimeMillis()
+            val state = AutoApproveStore.state(this)
+            if (!AutoApproveLogic.isActive(state, slot, now)) return
+            val rules = AutoApproveStore.rules(this)
+            if (rules.none { it.enabled && it.slot == slot }) return
+            if (!::webView.isInitialized || crashView.visibility == View.VISIBLE) {
+                return
+            }
+            if (!AutoApproveLogic.isMuseOrigin(webView.url)) return
+            webView.evaluateJavascript(JS_APPROVAL_PROBE) { raw ->
+                // Baca ulang: matikan-semua yang ditekan selagi probe
+                // berjalan harus menang atas keadaan sebelum probe.
+                val freshState = AutoApproveStore.state(this)
+                val freshRules = AutoApproveStore.rules(this)
+                if (!AutoApproveLogic.isActive(
+                        freshState, slot, System.currentTimeMillis(),
+                    )
+                ) {
+                    return@evaluateJavascript
+                }
+                val cards = parseApprovalSummaries(raw)
+                    .mapNotNull { ApprovalLogic.card(slot, it) }
+                    .distinctBy { it.id }
+                ApprovalStore.writeCards(this, slot, cards)
+                val target = cards.firstOrNull { card ->
+                    val classified = AutoApproveLogic.classify(card.summary)
+                    classified != null &&
+                        AutoApproveLogic.shouldAutoApprove(
+                            classified, slot, freshRules, freshState,
+                            System.currentTimeMillis(),
+                        ) &&
+                        AutoApproveLogic.mayClick(
+                            autoClickedAtById, card.id,
+                            System.currentTimeMillis(),
+                        )
+                } ?: return@evaluateJavascript
+                val classified = AutoApproveLogic.classify(target.summary)
+                    ?: return@evaluateJavascript
+                // Tandai SEBELUM klik: redraw lambat tidak boleh jadi
+                // klik kedua pada kartu yang sama.
+                autoClickedAtById = AutoApproveLogic.markClicked(
+                    autoClickedAtById, target.id, System.currentTimeMillis(),
+                )
+                if (!AutoApproveLogic.isMuseOrigin(webView.url)) {
+                    return@evaluateJavascript
+                }
+                webView.evaluateJavascript(
+                    jsAutoApprovalClick(target.summary),
+                ) { clickRaw ->
+                    val result = clickRaw?.trim()?.trim('"') ?: "notfound"
+                    if (result == "notfound") return@evaluateJavascript
+                    AutoApproveStore.appendLog(
+                        this,
+                        AutoLogEntry(
+                            atMs = System.currentTimeMillis(),
+                            slot = slot,
+                            label = classified.label,
+                            result = when (result) {
+                                "ok" -> "disetujui otomatis"
+                                else -> "tidak diklik: kartu ambigu"
+                            },
+                        ),
+                    )
+                    if (result == "ok") {
+                        probeApprovals()
+                        probeQuotaAndTasks()
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            // Gagal apa pun = tidak klik. Kartu tetap menunggu manual.
         }
     }
 
@@ -1232,8 +1360,7 @@ open class SpaceActivity : Activity() {
                     this, space,
                     "Ada tugas menunggu persetujuan",
                     "${tasks.waitingApproval} tugas di slot ${space.name} " +
-                        "menunggu persetujuanmu. Ketuk untuk membuka — " +
-                        "persetujuan tetap kamu tekan sendiri.",
+                        "menunggu persetujuanmu. Ketuk untuk membuka dan memeriksa.",
                 )
             }
         } catch (e: Exception) {

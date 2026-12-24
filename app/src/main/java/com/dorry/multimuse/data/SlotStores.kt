@@ -236,6 +236,7 @@ object SlotStateStore {
         QuotaHistoryStore.clear(context, slot)
         AlertStateStore.clear(context, slot)
         ApprovalStore.clear(context, slot)
+        AutoApproveStore.clearSlot(context, slot)
     }
 }
 
@@ -440,5 +441,107 @@ object ApprovalStore {
         SharedFiles.delete(context, cardsName(slot))
         SharedFiles.delete(context, actionName(slot))
         SharedFiles.delete(context, resultName(slot))
+    }
+}
+
+/**
+ * Auto-approve aman v0.18: aturan percaya + keadaan aktif + log,
+ * lewat file bersama supaya dashboard (yang membuat aturan dari
+ * tekanan Seed) dan proses slot (yang mengklik) melihat data sama.
+ * Isi halaman web tidak pernah bisa menulis file ini — aturan hanya
+ * lahir dari UI dashboard. Bawaan: tidak ada file = mati total.
+ */
+object AutoApproveStore {
+    private const val RULES = "autoapprove_rules.txt"
+    private const val STATE = "autoapprove_state.txt"
+    private const val LOG = "autoapprove_log.txt"
+
+    fun rules(context: Context): List<com.dorry.multimuse.TrustRule> =
+        com.dorry.multimuse.AutoApproveLogic.deserializeRules(
+            SharedFiles.read(context, RULES),
+        )
+
+    fun saveRules(context: Context, rules: List<com.dorry.multimuse.TrustRule>) =
+        SharedFiles.write(
+            context, RULES,
+            com.dorry.multimuse.AutoApproveLogic.serializeRules(rules),
+        )
+
+    /** Tambah/segarkan satu aturan (slot+jenis+kunci sama = diganti). */
+    fun addRule(context: Context, rule: com.dorry.multimuse.TrustRule) {
+        val kept = rules(context).filterNot {
+            it.slot == rule.slot && it.kind == rule.kind && it.key == rule.key
+        }
+        saveRules(context, kept + rule)
+    }
+
+    fun setRuleEnabled(
+        context: Context,
+        rule: com.dorry.multimuse.TrustRule,
+        enabled: Boolean,
+    ) = saveRules(
+        context,
+        rules(context).map {
+            if (it.slot == rule.slot && it.kind == rule.kind &&
+                it.key == rule.key
+            ) {
+                it.copy(enabled = enabled)
+            } else {
+                it
+            }
+        },
+    )
+
+    fun removeRule(context: Context, rule: com.dorry.multimuse.TrustRule) =
+        saveRules(
+            context,
+            rules(context).filterNot {
+                it.slot == rule.slot && it.kind == rule.kind &&
+                    it.key == rule.key
+            },
+        )
+
+    fun state(context: Context): com.dorry.multimuse.AutoApproveState =
+        com.dorry.multimuse.AutoApproveLogic.deserializeState(
+            SharedFiles.read(context, STATE),
+        )
+
+    fun saveState(context: Context, state: com.dorry.multimuse.AutoApproveState) =
+        SharedFiles.write(
+            context, STATE,
+            com.dorry.multimuse.AutoApproveLogic.serializeState(state),
+        )
+
+    fun log(context: Context): List<com.dorry.multimuse.AutoLogEntry> =
+        com.dorry.multimuse.AutoApproveLogic.deserializeLog(
+            SharedFiles.read(context, LOG),
+        )
+
+    fun appendLog(context: Context, entry: com.dorry.multimuse.AutoLogEntry) =
+        SharedFiles.write(
+            context, LOG,
+            com.dorry.multimuse.AutoApproveLogic.serializeLog(
+                com.dorry.multimuse.AutoApproveLogic.appendLog(
+                    log(context), listOf(entry),
+                ),
+            ),
+        )
+
+    fun clearLog(context: Context) = SharedFiles.delete(context, LOG)
+
+    /** Slot direset/dihapus: aturan + keadaan aktif + log slot itu ikut bersih. */
+    fun clearSlot(context: Context, slot: Int) {
+        saveRules(context, rules(context).filterNot { it.slot == slot })
+        val s = state(context)
+        saveState(
+            context,
+            s.copy(activeUntilBySlot = s.activeUntilBySlot - slot),
+        )
+        SharedFiles.write(
+            context, LOG,
+            com.dorry.multimuse.AutoApproveLogic.serializeLog(
+                log(context).filterNot { it.slot == slot },
+            ),
+        )
     }
 }
