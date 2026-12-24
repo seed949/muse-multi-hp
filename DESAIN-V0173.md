@@ -38,3 +38,13 @@ berhenti menunggu Seed; tidak pernah Always allow; tidak ada Allow
 everything. Saklar + log lokal di Menu > Auto-approve sepele.
 Catatan: larangan lama "tanpa auto-approve" diganti aturan Seed
 25 Des 2026 ini — hanya sepele, sisanya tetap menunggu Seed.
+
+
+## Koreksi gabungan 25 Des dini hari
+Saat build berjalan, Muse lain merilis v0.18.0 auto-approve aman
+(Percaya Terbatas, DESAIN-V0180.md) dan push-nya masuk lebih dulu.
+Supaya tidak menimpa kerja itu, kemewahan v0.17.3 digabung di atas
+v0.18.0 menjadi v0.18.1 (versionCode 39): auto-approve yang dipakai
+adalah implementasi v0.18.0 (fail-closed, bawaan mati, aturan dari
+kartu menunggu), bukan saringan ekstensi duplikat. Rilis v0.17.3
+yang sempat dibuat tanpa APK ditinggalkan.
