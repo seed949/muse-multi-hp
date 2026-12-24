@@ -461,13 +461,26 @@ class MainActivity : Activity() {
                     openSpace(space)
                 }
                 body.addView(actions)
-                // v0.18: aturan percaya hanya lahir dari kartu ini,
-                // lewat tekanan eksplisit Seed. Kartu yang jenisnya
-                // tidak pasti/terlarang tidak ditawari sama sekali.
+                // v0.18.2 saringan Seed: akun boleh jalan otomatis
+                // saat saklar hidup; situs/aksi baru hanya jadi aturan
+                // percaya lewat tekanan eksplisit Seed di kartu ini;
+                // uang/rugi/akun pengecualian tidak ditawari sama sekali.
                 val classified = AutoApproveLogic.classify(card.summary)
-                if (!asleep && classified != null) {
+                if (!asleep && classified != null && classified.builtin) {
+                    body.addView(PanelUi.note(
+                        this, dark,
+                        "Akun boleh (aturan Seed) — kartu sepele ini " +
+                            "disetujui otomatis bila saklar auto-approve " +
+                            "hidup. Uang/rugi tetap manual.",
+                    ).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                        ).apply { topMargin = dp(8) }
+                    })
+                } else if (!asleep && classified != null) {
                     body.addView(Button(this).apply {
-                        text = "🛡️ Percaya ini 1 jam di ${space.name}"
+                        text = "🛡️ Percaya ini di ${space.name}"
                         isAllCaps = false
                         textSize = 13.5f
                         minHeight = dp(48)
@@ -485,8 +498,9 @@ class MainActivity : Activity() {
                     body.addView(PanelUi.note(
                         this, dark,
                         "Kartu ini tidak bisa diauto-approve " +
-                            "(jenisnya tidak pasti atau terlarang) — " +
-                            "tetap kamu putuskan manual.",
+                            "(uang, rugi, akun pengecualian Gmail/Shopee " +
+                            "utama/Facebook/pencairan, atau jenisnya tidak " +
+                            "pasti) — tetap kamu putuskan manual.",
                     ).apply {
                         layoutParams = LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -501,7 +515,7 @@ class MainActivity : Activity() {
                 this, dark,
                 "Setujui/Tolak diteruskan ke slotnya dan hanya menekan " +
                     "kartu yang sama persis, dari tekananmu. " +
-                    "Auto-approve aman diatur di bawah.",
+                    "Auto-approve aturan Seed diatur di bawah.",
             ))
             root.addView(PanelUi.spacer(this, 12))
             root.addView(TextView(this).apply {
@@ -642,10 +656,11 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Konfirmasi membuat aturan percaya dari kartu yang menunggu.
-     * Lingkupnya sempit dan disebut persis: situs/aksi ini, slot ini,
-     * 1 jam. Kartu yang sedang menunggu ikut disetujui sekali dari
-     * tekanan Seed ini; berikutnya yang cocok jalan otomatis.
+     * Konfirmasi membuat aturan percaya dari kartu yang menunggu
+     * (situs/aksi baru, only what I trust). Lingkupnya sempit dan
+     * disebut persis: situs/aksi ini, slot ini. Kartu yang sedang
+     * menunggu ikut disetujui sekali dari tekanan Seed ini;
+     * berikutnya yang cocok jalan otomatis selama saklar hidup.
      */
     private fun confirmTrust(
         space: Space,
@@ -656,21 +671,22 @@ class MainActivity : Activity() {
         val what = if (classified.kind == AutoCardKind.SITE) {
             "situs ${classified.key}"
         } else {
-            "aksi baca-saja ini:\n“${classified.label}”"
+            "aksi ini:\n“${classified.label}”"
         }
         AlertDialog.Builder(this)
-            .setTitle("🛡️ Percaya terbatas?")
+            .setTitle("🛡️ Percaya ini?")
             .setMessage(
-                "Selama 1 jam, kartu $what di slot ${space.name} akan " +
-                    "disetujui otomatis (tombol sekali saja, tidak " +
-                    "pernah Always allow).\n\n" +
-                    "Tidak akan pernah otomatis: bayar/checkout, " +
-                    "posting, kirim pesan/email, publish, unggah, " +
-                    "hapus, login/kode, ubah izin, kirim data keluar. " +
+                "Selama saklar auto-approve hidup, kartu $what di " +
+                    "slot ${space.name} akan disetujui otomatis " +
+                    "(tombol Allow sekali saja, tidak pernah " +
+                    "Always allow).\n\n" +
+                    "Tidak akan pernah otomatis: yang membuatmu " +
+                    "keluar uang atau rugi, dan akun pengecualian " +
+                    "Gmail, Shopee utama, Facebook, pencairan. " +
                     "Kartu yang tidak pasti tetap menunggu kamu.\n\n" +
                     "Kartu yang ini ikut disetujui sekarang.",
             )
-            .setPositiveButton("Percaya 1 jam") { _, _ ->
+            .setPositiveButton("Percaya ini") { _, _ ->
                 AutoApproveStore.addRule(
                     this,
                     TrustRule(
@@ -684,16 +700,13 @@ class MainActivity : Activity() {
                 )
                 AutoApproveStore.saveState(
                     this,
-                    AutoApproveLogic.activate(
-                        AutoApproveStore.state(this), space.slot,
-                        System.currentTimeMillis(),
-                    ),
+                    AutoApproveLogic.turnOn(AutoApproveStore.state(this)),
                 )
                 closePanel()
                 sendApprovalAction(space, card, approve = true)
                 Toast.makeText(
                     this,
-                    "Auto-approve aktif 1 jam di ${space.name} " +
+                    "Auto-approve hidup di ${space.name} " +
                         "untuk ${classified.label}",
                     Toast.LENGTH_LONG,
                 ).show()
@@ -706,10 +719,14 @@ class MainActivity : Activity() {
         java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
             .format(java.util.Date(ms))
 
+    private fun fmtDateTime(ms: Long): String =
+        java.text.SimpleDateFormat("dd MMM HH:mm", java.util.Locale.US)
+            .format(java.util.Date(ms))
+
     /**
-     * Bagian Auto-approve aman di panel Tugas: status jelas, aturan
-     * bisa dimati/dihapus satu-satu, nyalakan lagi 1 jam per slot,
-     * matikan semua sekarang, dan log aktivitas terakhir.
+     * Bagian Auto-approve aturan Seed di panel Tugas: saklar
+     * hidup/mati jelas, aturan percaya bisa dimati/dihapus
+     * satu-satu, dan laporan aktivitas (apa + kapan).
      */
     private fun addAutoApproveSection(
         root: LinearLayout,
@@ -735,28 +752,22 @@ class MainActivity : Activity() {
 
         root.addView(PanelUi.spacer(this, 4))
         root.addView(TextView(this).apply {
-            text = "🛡️ Auto-approve aman"
+            text = "🛡️ Auto-approve aturan Seed"
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
             setTextColor(PanelUi.titleColor(dark))
         })
         root.addView(PanelUi.spacer(this, 6))
-        val activeSlots = state.activeUntilBySlot
-            .filter { AutoApproveLogic.isActive(state, it.key, now) }
         root.addView(TextView(this).apply {
-            text = if (activeSlots.isEmpty()) {
-                "Status: MATI — semua kartu menunggu kamu."
+            text = if (!state.masterOn) {
+                "Saklar: MATI — semua kartu menunggu kamu."
             } else {
-                "Status: AKTIF — " + activeSlots.entries
-                    .sortedBy { it.key }
-                    .joinToString(", ") {
-                        "${slotName(it.key)} sampai ${fmtClock(it.value)}"
-                    }
+                "Saklar: HIDUP — akun boleh jalan otomatis."
             }
             textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(
-                if (activeSlots.isEmpty()) {
+                if (!state.masterOn) {
                     PanelUi.mutedColor(dark)
                 } else {
                     0xFF2E7D32.toInt()
@@ -765,10 +776,13 @@ class MainActivity : Activity() {
         })
         root.addView(PanelUi.note(
             this, dark,
-            "Hanya situs/aksi baca-saja yang kamu percayai dari kartu " +
-                "menunggu, di slot itu saja, 1 jam sekali nyala. " +
-                "Bayar, posting, kirim, publish, unggah, hapus, " +
-                "login/kode, dan ubah izin tidak pernah otomatis.",
+            "Hanya yang sepele. Upload/komen/login/posting boleh " +
+                "untuk Low Budget, Multy 01, TikTok @seed10270, " +
+                "TikTok @jeruk.peres44, ZoyaLink, Agensi, GitHub. " +
+                "Tidak pernah otomatis: keluar uang, rugi (termasuk " +
+                "hapus repo), Gmail, Shopee utama, Facebook, " +
+                "pencairan. Situs/aksi baru menunggu kamu percayai. " +
+                "Hanya tombol Allow sekali.",
         ).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -779,8 +793,9 @@ class MainActivity : Activity() {
         if (rules.isEmpty()) {
             root.addView(PanelUi.note(
                 this, dark,
-                "Belum ada aturan. Aturan dibuat dari tombol " +
-                    "“Percaya ini 1 jam” pada kartu yang menunggu.",
+                "Belum ada aturan percaya tambahan. Akun boleh di " +
+                    "atas tetap jalan saat saklar hidup. Aturan dibuat " +
+                    "dari tombol “Percaya ini” pada kartu menunggu.",
             ).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -801,10 +816,10 @@ class MainActivity : Activity() {
                 )
             }
             body.addView(TextView(this).apply {
-                text = (if (rule.kind == AutoCardKind.SITE) {
-                    "🌐 ${rule.label}"
-                } else {
-                    "👀 ${rule.label}"
+                text = (when (rule.kind) {
+                    AutoCardKind.SITE -> "🌐 ${rule.label}"
+                    AutoCardKind.WORK_ACTION -> "🛠️ ${rule.label}"
+                    AutoCardKind.READ_ACTION -> "👀 ${rule.label}"
                 }) + " — ${slotName(rule.slot)}"
                 textSize = 13.5f
                 setTypeface(null, Typeface.BOLD)
@@ -847,30 +862,26 @@ class MainActivity : Activity() {
             root.addView(row)
         }
 
-        // Nyalakan lagi per slot yang punya aturan hidup tapi sedang mati.
-        rules.filter { it.enabled }
-            .map { it.slot }.distinct()
-            .filter { !AutoApproveLogic.isActive(state, it, now) }
-            .forEach { slot ->
-                root.addView(bigBtn("▶ Nyalakan 1 jam — ${slotName(slot)}") {
-                    AutoApproveStore.saveState(
-                        this,
-                        AutoApproveLogic.activate(
-                            AutoApproveStore.state(this), slot,
-                            System.currentTimeMillis(),
-                        ),
-                    )
-                    refresh()
-                })
-            }
-        if (state.masterOn || activeSlots.isNotEmpty()) {
-            root.addView(bigBtn("⏹ Matikan semua sekarang") {
+        if (!state.masterOn) {
+            root.addView(bigBtn("▶ Hidupkan auto-approve") {
+                AutoApproveStore.saveState(
+                    this,
+                    AutoApproveLogic.turnOn(AutoApproveStore.state(this)),
+                )
+                Toast.makeText(
+                    this, "Auto-approve hidup (aturan Seed)",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                refresh()
+            })
+        } else {
+            root.addView(bigBtn("⏹ Matikan auto-approve") {
                 AutoApproveStore.saveState(
                     this,
                     AutoApproveLogic.killAll(AutoApproveStore.state(this)),
                 )
                 Toast.makeText(
-                    this, "Auto-approve dimatikan semua",
+                    this, "Auto-approve dimatikan",
                     Toast.LENGTH_SHORT,
                 ).show()
                 refresh()
@@ -881,15 +892,15 @@ class MainActivity : Activity() {
         if (log.isNotEmpty()) {
             root.addView(PanelUi.spacer(this, 10))
             root.addView(TextView(this).apply {
-                text = "Catatan terakhir"
+                text = "Laporan aktivitas"
                 textSize = 13.5f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(PanelUi.titleColor(dark))
             })
-            log.take(8).forEach { entry ->
+            log.take(20).forEach { entry ->
                 root.addView(PanelUi.note(
                     this, dark,
-                    "${fmtClock(entry.atMs)} • ${slotName(entry.slot)} • " +
+                    "${fmtDateTime(entry.atMs)} • ${slotName(entry.slot)} • " +
                         "${entry.label} — ${entry.result}",
                 ).apply {
                     layoutParams = LinearLayout.LayoutParams(
@@ -898,7 +909,7 @@ class MainActivity : Activity() {
                     ).apply { topMargin = dp(3) }
                 })
             }
-            root.addView(bigBtn("Bersihkan catatan") {
+            root.addView(bigBtn("Bersihkan laporan") {
                 AutoApproveStore.clearLog(this)
                 refresh()
             })

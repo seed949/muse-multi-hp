@@ -1180,20 +1180,18 @@ open class SpaceActivity : Activity() {
     }
 
     /**
-     * Auto-approve aman v0.18. Jalan di loop 5 detik yang sudah ada,
-     * tapi hanya benar-benar memprobe halaman bila slot ini sedang
-     * aktif (master menyala + belum kedaluwarsa) dan punya aturan
-     * menyala. Selain itu tidak ada kerja tambahan sama sekali.
-     * Keputusan murni di AutoApproveLogic (fail-closed); di sini hanya
-     * gerbang origin https muse.ai persis + klik tombol sekali.
+     * Auto-approve saringan Seed v0.18.2. Jalan di loop 5 detik yang
+     * sudah ada, tapi hanya memprobe halaman bila saklar hidup.
+     * Keputusan murni di AutoApproveLogic (uang/rugi/akun pengecualian
+     * tidak pernah otomatis; akun boleh jalan; situs/aksi baru hanya
+     * lewat aturan percaya Seed); di sini hanya gerbang origin https
+     * muse.ai persis + klik tombol Allow sekali + log aktivitas.
      */
     private fun maybeAutoApprove() {
         try {
             val now = System.currentTimeMillis()
             val state = AutoApproveStore.state(this)
             if (!AutoApproveLogic.isActive(state, slot, now)) return
-            val rules = AutoApproveStore.rules(this)
-            if (rules.none { it.enabled && it.slot == slot }) return
             if (!::webView.isInitialized || crashView.visibility == View.VISIBLE) {
                 return
             }

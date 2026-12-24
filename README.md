@@ -1,6 +1,8 @@
 # muse-multi-hp
 Muse Multi HP — multi-akun WebView untuk muse.ai
 
+v0.18.2 (25 Des 2026): auto-approve saringan aturan Seed (DESAIN-V0182.md) — hanya sepele; uang/rugi dan Gmail/Shopee utama/Facebook/pencairan tidak pernah otomatis; upload/komen/login boleh untuk Low Budget, Multy 01, TikTok @seed10270, TikTok @jeruk.peres44, ZoyaLink, Agensi, GitHub; situs/aksi baru menunggu aturan percaya Seed; hanya Allow sekali; saklar hidup/mati + laporan aktivitas di panel Tugas.
+
 Fase 0 LOLOS (2026-12-03): login muse.ai berhasil di WebView + sesi bertahan setelah tutup-buka.
 Fase 1: MVP — 5 Space terisolasi (tiap Space proses Android sendiri + folder data WebView sendiri, login tidak bocor antar Space).
 6 Tab (v0.11.0): 6 tab (5 panel Muse dengan login terpisah + Claude, tanpa Gemini), tiap panel proses terisolasi sendiri, kirim ke semua + minta dikoreksi + mode estafet (maks 3 ronde) + ganti nama panel (tekan lama tab).

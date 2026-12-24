@@ -1,25 +1,44 @@
 package com.dorry.multimuse
 
 /**
- * Logika murni auto-approve aman v0.18.0 ("Percaya Terbatas").
+ * Saringan auto-approve aturan Seed (25 Des 2026 01.25–01.27 WIB,
+ * ditambah TikTok @jeruk.peres44 05.33, penegasan Gmail/Shopee
+ * utama/Facebook 05.34, GitHub boleh asal ada laporan aktivitas
+ * 05.35). Acuan logika: ekstensi kita di auto-approve-seed/filter.js.
  *
- * Prinsipnya fail-closed: hanya dua jenis kartu yang boleh disetujui
- * otomatis — buka/akses situs dengan domain terbaca persis, dan aksi
- * baca-saja yang judulnya cocok persis dengan aturan Seed. Judul kartu
- * yang mengandung kata terlarang (bayar, posting, kirim, publish,
- * unggah, hapus, login, izin, ubah, buat, tulis, …) atau jenis yang
- * tidak dikenal TIDAK PERNAH otomatis, apa pun aturannya.
- *
- * Tidak ada "izinkan semua", tidak ada percaya satu chat penuh, dan
- * yang diklik hanya tombol sekali — tidak pernah "Always allow".
- * Bawaan mati; aktif 1 jam per slot; aturan hanya lahir dari kartu
- * menunggu lewat tekanan eksplisit Seed di panel Tugas.
+ * - Hanya masalah sepele.
+ * - TIDAK PERNAH otomatis: yang membuat Seed mengeluarkan uang
+ *   (checkout/bayar/beli/deposit/top up/transfer/tagihan) dan yang
+ *   membuat Seed rugi (hapus termasuk hapus repo, kata sandi/OTP,
+ *   tarik dana/pencairan, data identitas/bank).
+ * - Upload, komen, login, posting umumnya boleh hanya untuk akun
+ *   boleh: Low Budget, Multy 01, TikTok @seed10270, TikTok
+ *   @jeruk.peres44, ZoyaLink, Agensi, GitHub.
+ * - Akun pengecualian tetap minta izin Seed: Gmail, Shopee utama
+ *   yang ada uangnya, Facebook utama (termasuk Meta/Instagram/
+ *   Threads), email, akun pencairan.
+ * - Situs/aksi baru berhenti menunggu Seed ("only what I trust"):
+ *   hanya jalan bila Seed sendiri membuatnya jadi aturan percaya
+ *   dari kartu yang menunggu, terikat slot itu. Tidak ada
+ *   "Allow everything".
+ * - Yang diklik hanya tombol Allow sekali, tidak pernah
+ *   "Always allow". Saklar hidup/mati jelas, bawaan mati.
+ * - Log aktivitas lokal (apa + kapan) kelihatan di panel Tugas.
  */
 
-enum class AutoCardKind { SITE, READ_ACTION }
+enum class AutoCardKind { SITE, READ_ACTION, WORK_ACTION }
 
-/** Kartu yang lolos klasifikasi aman. [key] = domain / judul aksi ternormalisasi. */
-data class ClassifiedCard(val kind: AutoCardKind, val key: String, val label: String)
+/**
+ * Kartu yang lolos saringan. [key] = domain / judul aksi ternormalisasi.
+ * [builtin] = akun boleh bawaan Seed, jalan saat saklar hidup tanpa
+ * aturan tambahan. Bukan builtin = menunggu aturan percaya Seed.
+ */
+data class ClassifiedCard(
+    val kind: AutoCardKind,
+    val key: String,
+    val label: String,
+    val builtin: Boolean = false,
+)
 
 /** Aturan percaya buatan Seed, terikat satu slot. */
 data class TrustRule(
@@ -31,7 +50,7 @@ data class TrustRule(
     val createdAtMs: Long,
 )
 
-/** Keadaan saklar: master + batas aktif per slot. Bawaan mati total. */
+/** Keadaan saklar. Bawaan mati total; [activeUntilBySlot] sisa format lama. */
 data class AutoApproveState(
     val masterOn: Boolean = false,
     val activeUntilBySlot: Map<Int, Long> = emptyMap(),
@@ -45,31 +64,71 @@ data class AutoLogEntry(
 )
 
 object AutoApproveLogic {
-    /** Lama aktif sekali dinyalakan: 1 jam, lalu kembali manual. */
-    const val ACTIVE_MS = 60 * 60_000L
     /** Kartu yang sama tidak diklik lagi dalam jeda ini. */
     const val CLICK_COOLDOWN_MS = 15_000L
-    const val MAX_LOG = 50
+    /** Log aktivitas terakhir yang disimpan & ditampilkan. */
+    const val MAX_LOG = 200
     const val MAX_RULES = 100
 
-    // Kata/frasa terlarang di JUDUL kartu. Ada satu saja = manual.
-    private val FORBIDDEN = listOf(
-        "checkout", "purchase", "buy", "buying", "payment", "pay", "paid",
-        "post", "posting", "publish", "publishing", "send", "sending",
-        "email", "message", "messaging", "upload", "uploading",
-        "delete", "deleting", "remove", "login", "log in", "sign in",
-        "password", "credential", "verification", "verify", "grant",
-        "permission", "permissions", "share", "sharing", "transfer",
-        "invite", "merge", "push", "commit", "write", "edit", "update",
-        "create", "add", "change", "modify", "install", "download",
-        "run", "execute", "command", "reply", "comment", "like", "follow",
-        "bayar", "pembayaran", "pembelian", "beli", "terbitkan",
-        "publikasi", "kirim", "mengirim", "unggah", "mengunggah",
-        "hapus", "menghapus", "sandi", "kode verifikasi", "izin",
-        "bagikan", "berbagi", "ubah", "mengubah", "buat", "membuat",
-        "tulis", "menulis", "tambah", "menambah", "pasang", "unduh",
-        "jalankan", "perintah", "balas", "komentar", "ikuti", "undang",
-        "gabung", "simpan", "save", "move", "rename", "ganti nama",
+    // Uang: Seed keluar uang. Ada satu saja = manual, apa pun akunnya.
+    private val MONEY = listOf(
+        "checkout", "check out", "purchase", "buy", "buying", "belanja",
+        "bayar", "membayar", "pembayaran", "pembelian", "beli", "membeli",
+        "deposit", "top up", "topup", "transfer", "kirim uang",
+        "place order", "place an order", "pay now", "payment", "pay",
+        "paid", "billing", "invoice", "tagihan", "harga", "saldo",
+        "shopeepay",
+    )
+    private val MONEY_AMOUNT = Regex("""(?i)\b(rp\.?|\$|usd)\s?\d""")
+
+    // Rugi: Seed bisa rugi / kehilangan. Ada satu saja = manual.
+    private val LOSS = listOf(
+        "delete", "deleting", "hapus", "menghapus", "hapus permanen",
+        "remove account", "tutup akun", "deactivate", "nonaktifkan akun",
+        "password", "kata sandi", "sandi", "otp", "2fa",
+        "kode verifikasi", "verification code", "credential",
+        "verifikasi identitas", "ktp", "nik", "npwp", "bank",
+        "rekening", "withdraw", "tarik dana", "pencairan", "cairkan",
+    )
+
+    // Akun pengecualian: tetap minta izin Seed, login pun tidak auto.
+    private val EXCEPTION = listOf(
+        "facebook", "meta.com", "instagram", "threads.net", "threads",
+        "shopee", "gmail", "mail.google", "outlook", "yahoo mail",
+        "akun utama", "email", "e-mail",
+    )
+
+    // Akun boleh bawaan Seed (upload/komen/login/posting/buka/baca).
+    private val ALLOWED_MARKERS = listOf(
+        "low budget", "multy 01", "seed10270", "jeruk.peres44",
+        "jeruk peres44", "zoyalink", "agensi", "github",
+    )
+    private val ALLOWED_DOMAINS = listOf(
+        "youtube.com", "tiktok.com", "zoyalink.com", "github.com",
+    )
+
+    // Aksi kerja sepele yang boleh untuk akun boleh / aturan percaya.
+    private val WORK_VERBS = listOf(
+        "upload", "uploading", "unggah", "mengunggah",
+        "post", "posting", "publish", "publishing", "terbitkan",
+        "publikasi", "comment", "commenting", "komen", "komentar",
+        "reply", "balas", "membalas",
+        "login", "log in", "sign in", "masuk akun",
+        "like", "suka",
+    )
+
+    // Aksi tulis lain di luar daftar Seed: tetap manual.
+    private val OTHER_WRITE = listOf(
+        "send", "sending", "kirim", "mengirim", "message", "messaging",
+        "pesan", "share", "sharing", "bagikan", "berbagi",
+        "invite", "undang", "merge", "push", "commit",
+        "write", "tulis", "menulis", "edit", "update", "create",
+        "buat", "membuat", "add", "tambah", "menambah", "change",
+        "ubah", "mengubah", "modify", "install", "pasang",
+        "download", "unduh", "run", "execute", "command",
+        "jalankan", "perintah", "follow", "ikuti", "grant",
+        "permission", "permissions", "izin", "remove", "move",
+        "rename", "ganti nama", "save", "simpan",
     )
 
     private val SITE_VERBS = listOf(
@@ -99,23 +158,53 @@ object AutoApproveLogic {
 
     private fun containsWord(text: String, words: List<String>): Boolean =
         words.any { w ->
-            Regex("""(?<![a-z])${Regex.escape(w)}(?![a-z])""").containsMatchIn(text)
+            Regex("""(?<![a-z0-9])${Regex.escape(w)}(?![a-z0-9])""")
+                .containsMatchIn(text)
         }
 
+    private fun isAllowedAccount(norm: String, domains: List<String>): Boolean =
+        containsWord(norm, ALLOWED_MARKERS) ||
+            domains.any { d ->
+                ALLOWED_DOMAINS.any { d == it || d.endsWith(".$it") }
+            }
+
+    private fun actionKey(norm: String): String = norm
+        .removePrefix("allow ").removePrefix("izinkan ")
+        .removePrefix("setujui ").removePrefix("approve ")
+        .removePrefix("muse ").removePrefix("to ")
+        .removePrefix("untuk ")
+        .trim()
+
     /**
-     * Klasifikasikan ringkasan kartu. Null = tidak boleh otomatis
-     * (terlarang, tidak dikenal, atau ambigu) — kartu menunggu manual.
+     * Saring ringkasan kartu. Null = tidak boleh otomatis (uang, rugi,
+     * akun pengecualian, aksi tulis lain, tidak dikenal, ambigu) —
+     * kartu menunggu Seed. Bukan null tapi bukan builtin = situs/aksi
+     * baru, menunggu aturan percaya Seed.
      */
     fun classify(summary: String?): ClassifiedCard? {
         if (summary.isNullOrBlank()) return null
         val head = headline(summary)
         val norm = normalize(head)
         if (norm.length < 8) return null
-        if (containsWord(norm, FORBIDDEN)) return null
+        // Blokir keras dulu, sebelum akun boleh apa pun.
+        if (containsWord(norm, MONEY) || MONEY_AMOUNT.containsMatchIn(norm)) {
+            return null
+        }
+        if (containsWord(norm, LOSS)) return null
+        if (containsWord(norm, EXCEPTION)) return null
+        if (containsWord(norm, OTHER_WRITE)) return null
 
         val domains = DOMAIN.findAll(norm).map { it.value }.distinct().toList()
+        val builtin = isAllowedAccount(norm, domains)
+
+        if (containsWord(norm, WORK_VERBS)) {
+            val key = actionKey(norm)
+            if (key.length < 8) return null
+            return ClassifiedCard(
+                AutoCardKind.WORK_ACTION, key, head.take(80), builtin,
+            )
+        }
         if (containsWord(norm, SITE_VERBS)) {
-            // Kartu situs: tepat satu domain, tanpa gabungan aksi lain.
             if (domains.size != 1) return null
             if (norm.contains(" and ") || norm.contains(" dan ") ||
                 norm.contains(";")
@@ -124,18 +213,13 @@ object AutoApproveLogic {
             }
             val domain = domains[0].removePrefix("www.")
             if (!domain.contains('.')) return null
-            return ClassifiedCard(AutoCardKind.SITE, domain, domain)
+            return ClassifiedCard(AutoCardKind.SITE, domain, domain, builtin)
         }
         if (containsWord(norm, READ_VERBS)) {
-            val key = norm
-                .removePrefix("allow ").removePrefix("izinkan ")
-                .removePrefix("setujui ").removePrefix("approve ")
-                .removePrefix("muse ").removePrefix("to ")
-                .removePrefix("untuk ")
-                .trim()
+            val key = actionKey(norm)
             if (key.length < 8) return null
             return ClassifiedCard(
-                AutoCardKind.READ_ACTION, key, head.take(80),
+                AutoCardKind.READ_ACTION, key, head.take(80), builtin,
             )
         }
         return null
@@ -161,25 +245,26 @@ object AutoApproveLogic {
         ).containsMatchIn(url.trim().lowercase())
     }
 
-    // ---- Keadaan aktif ----
+    // ---- Saklar hidup/mati ----
 
+    fun turnOn(state: AutoApproveState): AutoApproveState =
+        state.copy(masterOn = true)
+
+    /** Kompatibilitas pemanggil lama: menyalakan saklar untuk slot itu. */
     fun activate(state: AutoApproveState, slot: Int, nowMs: Long): AutoApproveState =
-        state.copy(
-            masterOn = true,
-            activeUntilBySlot = state.activeUntilBySlot + (slot to nowMs + ACTIVE_MS),
-        )
+        turnOn(state)
 
     fun isActive(state: AutoApproveState, slot: Int, nowMs: Long): Boolean =
-        state.masterOn && (state.activeUntilBySlot[slot] ?: 0L) > nowMs
+        state.masterOn
 
-    /** Matikan semua sekarang: master mati + semua batas aktif dibuang. */
+    /** Matikan semua sekarang. */
     fun killAll(state: AutoApproveState): AutoApproveState =
         AutoApproveState(masterOn = false, activeUntilBySlot = emptyMap())
 
     /**
-     * Keputusan akhir: kartu boleh diklik otomatis hanya bila slot
-     * sedang aktif DAN ada aturan menyala di slot yang sama dengan
-     * jenis + kunci yang persis sama.
+     * Keputusan akhir: saklar harus hidup. Akun boleh bawaan langsung
+     * jalan; situs/aksi lain hanya bila ada aturan percaya menyala di
+     * slot yang sama dengan jenis + kunci persis sama.
      */
     fun shouldAutoApprove(
         card: ClassifiedCard,
@@ -188,7 +273,8 @@ object AutoApproveLogic {
         state: AutoApproveState,
         nowMs: Long,
     ): Boolean {
-        if (!isActive(state, slot, nowMs)) return false
+        if (!state.masterOn) return false
+        if (card.builtin) return true
         return rules.any {
             it.enabled && it.slot == slot && it.kind == card.kind &&
                 it.key == card.key
