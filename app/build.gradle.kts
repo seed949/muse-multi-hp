@@ -6,13 +6,14 @@ plugins {
 android {
     namespace = "com.dorry.multimuse"
     compileSdk = 36
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "com.dorry.multimuse"
         minSdk = 28
         targetSdk = 35
         versionCode = 38
-        versionName = "0.18.0"
+        versionName = "0.17.3"
     }
 
     buildTypes {

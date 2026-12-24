@@ -8,15 +8,15 @@ import org.junit.Test
 class MenuLogicTest {
 
     @Test
-    fun allTwelveToolsPresentExactlyOnce() {
+    fun allThirteenToolsPresentExactlyOnce() {
         val ids = MenuLogic.entries.map { it.id }
-        assertEquals(12, ids.size)
+        assertEquals(13, ids.size)
         assertEquals(ids.size, ids.toSet().size)
         assertEquals(
             setOf(
                 "theme", "lock", "backup", "restore", "auto_backup",
                 "download_dir", "best_quota", "task_panel", "ram",
-                "alerts", "vpn", "update",
+                "alerts", "auto_approve", "vpn", "update",
             ),
             ids.toSet(),
         )

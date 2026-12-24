@@ -1,39 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Kartu slot v0.16.8-rapi: lebih ringkas & seragam — avatar 48dp,
+<!-- Kartu slot v0.16.8-rapi: lebih ringkas & seragam — avatar 54dp,
      nama 16sp satu baris, status + kuota 12sp satu baris masing-masing. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/space_card"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="horizontal"
-    android:paddingStart="12dp"
+    android:paddingStart="14dp"
     android:paddingEnd="8dp"
-    android:paddingTop="10dp"
-    android:paddingBottom="10dp"
-    android:layout_marginBottom="8dp"
-    android:elevation="2dp"
+    android:paddingTop="14dp"
+    android:paddingBottom="14dp"
+    android:layout_marginBottom="10dp"
+    android:elevation="5dp"
     android:background="#FFFFFFFF"
     android:gravity="center_vertical">
 
     <FrameLayout
-        android:layout_width="48dp"
-        android:layout_height="48dp">
+        android:layout_width="54dp"
+        android:layout_height="54dp">
 
         <ImageView
             android:id="@+id/space_avatar"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
             android:scaleType="centerCrop"
             android:visibility="gone"
             android:contentDescription="@null" />
 
         <TextView
             android:id="@+id/space_icon"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
             android:gravity="center"
             android:textColor="#FFFFFFFF"
-            android:textSize="20sp"
+            android:textSize="22sp"
             android:textStyle="bold" />
     </FrameLayout>
 
@@ -50,7 +50,7 @@
             android:layout_height="wrap_content"
             android:singleLine="true"
             android:ellipsize="end"
-            android:textSize="16sp"
+            android:textSize="17sp"
             android:textStyle="bold"
             android:textColor="#FF241722" />
 

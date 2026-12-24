@@ -22,41 +22,44 @@ object Metallic {
             (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
 
-    /** Latar dashboard: rose pucat lembut, nyaris putih kemerahan. */
+    /** Latar dashboard v0.17.3: rose-gold pucat mewah. */
     fun background(): GradientDrawable = GradientDrawable(
-        GradientDrawable.Orientation.TL_BR,
-        intArrayOf(
-            0xFFFDF8F6.toInt(), 0xFFF7E9E6.toInt(), 0xFFFBF2F0.toInt(),
-            0xFFF2DDD9.toInt(), 0xFFF9ECE9.toInt(),
-        ),
+        GradientDrawable.Orientation.TL_BR, LuxuryTheme.backgroundStops(),
     )
+
+    /** Latar gelap v0.17.3: plum malam bergradasi, bukan hitam polos. */
+    fun darkBackground(): GradientDrawable = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR, LuxuryTheme.darkBackgroundStops(),
+    )
+
+    /** Kartu gelap mewah: plum lembut + garis emas sangat tipis. */
+    fun darkCard(cornerRadiusPx: Float): GradientDrawable =
+        GradientDrawable(
+            GradientDrawable.Orientation.TL_BR, LuxuryTheme.darkCardStops(),
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = cornerRadiusPx
+            setStroke(1, LuxuryTheme.GOLD_SOFT)
+        }
 
     /** Kartu: nyaris putih, garis tepi rose halus. */
     fun card(cornerRadiusPx: Float): GradientDrawable =
         GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(
-                0xFFFFFDFC.toInt(), 0xFFFAF1EF.toInt(),
-                0xFFFFFDFC.toInt(), 0xFFF6E7E3.toInt(),
-            ),
+            GradientDrawable.Orientation.TL_BR, LuxuryTheme.cardStops(),
         ).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = cornerRadiusPx
-            setStroke(1, 0x2EB98A92)
+            setStroke(1, LuxuryTheme.GOLD_SOFT)
         }
 
     /** Tombol utama: rose tua tenang, teks putih tetap terbaca. */
     fun primaryButton(cornerRadiusPx: Float): GradientDrawable =
         GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(
-                0xFFC4748A.toInt(), 0xFFB05772.toInt(),
-                0xFF9A4763.toInt(), 0xFFB9667F.toInt(),
-            ),
+            GradientDrawable.Orientation.TL_BR, LuxuryTheme.primaryStops(),
         ).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = cornerRadiusPx
-            setStroke(1, 0x66FFFFFF)
+            setStroke(1, LuxuryTheme.GOLD_SOFT)
         }
 
     /** Dock melayang: rose pucat dengan garis tepi halus. */
@@ -70,7 +73,7 @@ object Metallic {
         ).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = cornerRadiusPx
-            setStroke(strokePx, 0x40B98A92)
+            setStroke(strokePx, LuxuryTheme.GOLD_SOFT)
         }
 
     /** Ikon slot bulat: warna slot dengan kilap logam. */

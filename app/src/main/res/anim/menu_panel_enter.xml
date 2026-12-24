@@ -1,13 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v0.17.2: panel Menu muncul halus dari bawah, ringan. -->
+<!-- v0.17.3: panel Menu muncul halus dari bawah + membesar lembut. -->
 <set xmlns:android="http://schemas.android.com/apk/res/android"
     android:interpolator="@android:anim/decelerate_interpolator">
-    <alpha
-        android:fromAlpha="0.0"
-        android:toAlpha="1.0"
-        android:duration="180" />
-    <translate
-        android:fromYDelta="6%"
-        android:toYDelta="0%"
-        android:duration="220" />
+    <alpha android:fromAlpha="0.0" android:toAlpha="1.0" android:duration="220" />
+    <translate android:fromYDelta="5%" android:toYDelta="0%" android:duration="280" />
+    <scale android:fromXScale="0.97" android:toXScale="1.0"
+        android:fromYScale="0.97" android:toYScale="1.0"
+        android:pivotX="50%" android:pivotY="100%" android:duration="280" />
 </set>

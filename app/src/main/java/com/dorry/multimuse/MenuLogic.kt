@@ -27,6 +27,7 @@ object MenuLogic {
         Entry("task_panel", GROUP_PANTAUAN, "🗂️", "Tugas"),
         Entry("ram", GROUP_PANTAUAN, "🧠", "RAM"),
         Entry("alerts", GROUP_PANTAUAN, "🔔", "Peringatan"),
+        Entry("auto_approve", GROUP_LAINNYA, "✅", "Auto-approve sepele"),
         Entry("vpn", GROUP_LAINNYA, "🛡️", "VPN"),
         Entry("update", GROUP_LAINNYA, "🔄", "Update"),
     )

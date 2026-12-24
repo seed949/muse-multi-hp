@@ -30,19 +30,31 @@ object PanelUi {
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(activity, 20), dp(activity, 18), dp(activity, 20), dp(activity, 14))
-            background = if (dark) GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(activity, 24).toFloat()
-                setColor(0xFF241D2B.toInt())
+            background = if (dark) Metallic.darkBackground().apply {
+                cornerRadius = dp(activity, 28).toFloat()
+                setStroke(1, LuxuryTheme.GOLD_SOFT)
             } else Metallic.background().apply {
-                cornerRadius = dp(activity, 24).toFloat()
+                cornerRadius = dp(activity, 28).toFloat()
+                setStroke(1, LuxuryTheme.GOLD_SOFT)
             }
+            elevation = dp(activity, 8).toFloat()
         }
         root.addView(TextView(activity).apply {
             text = title
-            textSize = 20f
+            textSize = 22f
+            letterSpacing = 0.01f
             setTypeface(null, Typeface.BOLD)
             setTextColor(titleColor(dark))
+        })
+        // Garis emas tipis di bawah judul panel (aksen mewah v0.17.3).
+        root.addView(View(activity).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(activity, 44), dp(activity, 3)).apply {
+                topMargin = dp(activity, 8); bottomMargin = dp(activity, 4)
+            }
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(LuxuryTheme.GOLD, 0x00C9973F),
+            ).apply { cornerRadius = dp(activity, 2).toFloat() }
         })
         return root
     }
@@ -59,12 +71,12 @@ object PanelUi {
                     intArrayOf(0xFFFFF3E0.toInt(), 0xFFFFE0B2.toInt(), 0xFFFFF8E1.toInt()),
                 ).apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(activity, 18).toFloat()
+                    cornerRadius = dp(activity, 22).toFloat()
                     setStroke(dp(activity, 2), 0xFFE64A19.toInt())
                 }
                 dark -> GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(activity, 18).toFloat()
+                    cornerRadius = dp(activity, 22).toFloat()
                     setColor(0xFF2E2438.toInt())
                     setStroke(1, 0x33FFFFFF)
                 }
@@ -112,7 +124,8 @@ object PanelUi {
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
             setPadding(0, dp(activity, 13), 0, dp(activity, 13))
-            background = Metallic.primaryButton(dp(activity, 16).toFloat())
+            background = Metallic.primaryButton(dp(activity, 18).toFloat())
+            elevation = dp(activity, 4).toFloat()
             setOnClickListener { onClick() }
         }
 
