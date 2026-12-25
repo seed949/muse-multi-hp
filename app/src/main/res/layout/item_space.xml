@@ -6,34 +6,34 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="horizontal"
-    android:paddingStart="14dp"
-    android:paddingEnd="8dp"
+    android:paddingStart="16dp"
+    android:paddingEnd="10dp"
     android:paddingTop="14dp"
     android:paddingBottom="14dp"
-    android:layout_marginBottom="10dp"
-    android:elevation="5dp"
+    android:layout_marginBottom="12dp"
+    android:elevation="3dp"
     android:background="#FFFFFFFF"
     android:gravity="center_vertical">
 
     <FrameLayout
-        android:layout_width="54dp"
-        android:layout_height="54dp">
+        android:layout_width="50dp"
+        android:layout_height="50dp">
 
         <ImageView
             android:id="@+id/space_avatar"
-            android:layout_width="54dp"
-            android:layout_height="54dp"
+            android:layout_width="50dp"
+            android:layout_height="50dp"
             android:scaleType="centerCrop"
             android:visibility="gone"
             android:contentDescription="@null" />
 
         <TextView
             android:id="@+id/space_icon"
-            android:layout_width="54dp"
-            android:layout_height="54dp"
+            android:layout_width="50dp"
+            android:layout_height="50dp"
             android:gravity="center"
             android:textColor="#FFFFFFFF"
-            android:textSize="22sp"
+            android:textSize="20sp"
             android:textStyle="bold" />
     </FrameLayout>
 
@@ -41,7 +41,7 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:layout_marginStart="12dp"
+        android:layout_marginStart="14dp"
         android:orientation="vertical">
 
         <TextView
@@ -50,7 +50,7 @@
             android:layout_height="wrap_content"
             android:singleLine="true"
             android:ellipsize="end"
-            android:textSize="17sp"
+            android:textSize="16sp"
             android:textStyle="bold"
             android:textColor="#FF241722" />
 
@@ -58,7 +58,7 @@
             android:id="@+id/space_status"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginTop="3dp"
             android:singleLine="true"
             android:ellipsize="end"
             android:textSize="12sp"
@@ -68,7 +68,7 @@
             android:id="@+id/space_url"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="1dp"
+            android:layout_marginTop="2dp"
             android:singleLine="true"
             android:ellipsize="end"
             android:textSize="12sp"
@@ -93,7 +93,7 @@
         android:paddingTop="8dp"
         android:paddingBottom="8dp"
         android:text="≡"
-        android:textSize="20sp"
+        android:textSize="18sp"
         android:textColor="#FFC9A7B8"
         android:contentDescription="Geser untuk mengubah urutan" />
 
@@ -103,6 +103,6 @@
         android:layout_height="wrap_content"
         android:paddingEnd="4dp"
         android:text="›"
-        android:textSize="26sp"
+        android:textSize="22sp"
         android:textColor="#FFC9A7B8" />
 </LinearLayout>

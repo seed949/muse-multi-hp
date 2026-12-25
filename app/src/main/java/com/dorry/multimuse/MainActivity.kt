@@ -1014,14 +1014,14 @@ class MainActivity : Activity() {
     /** Chip filter aktif diberi aksen, yang lain netral. */
     private fun refreshFilterChips() {
         val dark = DashboardPrefs.theme(this) == DashboardTheme.DARK
-        val card = if (dark) 0xFF241D2B.toInt() else 0xFFFFFFFF.toInt()
+        val card = if (dark) 0xFF241D2B.toInt() else 0xF7FFFFFF.toInt()
         val title = if (dark) 0xFFF6EEF4.toInt() else 0xFF2B2326.toInt()
         val accent = 0xFFA84A63.toInt()
         fun chip(id: Int, active: Boolean) {
             findViewById<Button>(id).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(18).toFloat()
+                    cornerRadius = dp(14).toFloat()
                     setColor(if (active) accent else card)
                     setStroke(dp(1), 0x33B98A92)
                 }
@@ -1035,7 +1035,7 @@ class MainActivity : Activity() {
             findViewById<Button>(id).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(18).toFloat()
+                    cornerRadius = dp(14).toFloat()
                     setColor(card)
                     setStroke(dp(1), 0x33B98A92)
                 }
@@ -1091,7 +1091,7 @@ class MainActivity : Activity() {
                 textSize = 20f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.WHITE)
-                background = Metallic.iconOval(space.color)
+                background = Metallic.iconOval(LuxuryTheme.calm(space.color))
                 contentDescription = "Buka ${space.name}"
                 setOnClickListener { openSpace(space) }
                 setOnLongClickListener { showSpaceMenu(space); true }
@@ -1102,10 +1102,10 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(dp(iconDp), dp(iconDp))
             gravity = Gravity.CENTER
             text = "💬"
-            textSize = 20f
+            textSize = 18f
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0xFF6B6FA8.toInt())
+                setColor(LuxuryTheme.PLUM)
             }
             contentDescription = "Diskusi Discord"
             setOnClickListener { openDiscord() }
@@ -1330,7 +1330,11 @@ class MainActivity : Activity() {
                 if (uri != null) {
                     try {
                         wallpaper.setImageURI(uri)
+                        // v0.18.3: foto diredupkan + lapisan nyaris
+                        // pekat, latar tinggal bayangan lembut.
+                        wallpaper.alpha = 0.4f
                         wallpaper.visibility = View.VISIBLE
+                        scrim.setBackgroundColor(LuxuryTheme.wallpaperScrim())
                         scrim.visibility = View.VISIBLE
                     } catch (e: Exception) {
                         wallpaper.visibility = View.GONE
@@ -1350,10 +1354,11 @@ class MainActivity : Activity() {
             if (theme == DashboardTheme.CUSTOM) {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(18).toFloat()
-                    setColor(0xCCFFF7FA.toInt())
+                    cornerRadius = dp(20).toFloat()
+                    setColor(0xF5FFFFFF.toInt())
+                    setStroke(dp(1), LuxuryTheme.GOLD_SOFT)
                 }
-                setPadding(dp(14), dp(10), dp(14), dp(12))
+                setPadding(dp(16), dp(14), dp(16), dp(14))
             } else {
                 background = null
                 setPadding(0, 0, 0, 0)
@@ -1362,18 +1367,18 @@ class MainActivity : Activity() {
         summaryText.setTextColor(titleColor)
         summaryCard.background = if (dark) GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(16).toFloat()
+            cornerRadius = dp(20).toFloat()
             setColor(cardColor)
-        } else Metallic.card(dp(22).toFloat())
+        } else Metallic.card(dp(20).toFloat())
         findViewById<TextView>(R.id.summary_title).setTextColor(
             if (dark) 0xFFD9A0AE.toInt() else 0xFFA84A63.toInt(),
         )
         findViewById<EditText>(R.id.search_box).apply {
             background = if (dark) GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(14).toFloat()
+                cornerRadius = dp(16).toFloat()
                 setColor(cardColor)
-            } else Metallic.card(dp(18).toFloat())
+            } else Metallic.card(dp(16).toFloat())
             setTextColor(titleColor)
             setHintTextColor(mutedColor)
         }
@@ -1384,11 +1389,11 @@ class MainActivity : Activity() {
         adapter.notifyDataSetChanged()
         // Tombol utama pink metalik, sisanya kartu lembut.
         findViewById<Button>(R.id.btn_add_space).apply {
-            background = Metallic.primaryButton(dp(18).toFloat())
+            background = Metallic.primaryButton(dp(16).toFloat())
             setTextColor(Color.WHITE)
             elevation = dp(2).toFloat()
         }
-        styleButton(R.id.btn_diskusi, 0xFF6B6FA8.toInt(), Color.WHITE)
+        styleButton(R.id.btn_diskusi, cardColor, titleColor)
         styleButton(R.id.btn_menu, cardColor, titleColor)
     }
 
@@ -1396,7 +1401,7 @@ class MainActivity : Activity() {
         findViewById<Button>(id).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(14).toFloat()
+                cornerRadius = dp(16).toFloat()
                 setColor(bg)
                 setStroke(dp(1), 0x33B98A92)
             }

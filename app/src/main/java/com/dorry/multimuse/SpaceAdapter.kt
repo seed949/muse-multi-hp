@@ -61,12 +61,8 @@ class SpaceAdapter(
         val space = spaces[position]
         val density = holder.itemView.resources.displayMetrics.density
         holder.itemView.background = if (metallicCards) {
-            Metallic.card(18f * density)
-        } else GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 18f * density
-            setColor(cardColor)
-        }
+            Metallic.card(20f * density)
+        } else Metallic.darkCard(20f * density)
         val bitmap = if (space.avatarFile.isEmpty()) null else {
             avatarCache.getOrPut(space.avatarFile) {
                 AvatarStore.load(holder.itemView.context, space.avatarFile)
@@ -101,11 +97,15 @@ class SpaceAdapter(
             LoginState.LOGGED_OUT -> "⚪"
             LoginState.UNKNOWN -> "◌"
         }
+        // v0.18.3: dua baris pendek supaya tidak terpotong di tengah
+        // kata ("terakhi…"): baris 1 status+slot+label, baris 2
+        // terakhir dibuka + kuota.
         val labelPart = if (space.label.isNotEmpty()) " • ${space.label}" else ""
         holder.status.text =
-            "$dot ${LoginStatus.label(loginState(space))} • Slot ${space.slot}$labelPart • $openedLabel"
+            "$dot ${LoginStatus.label(loginState(space))} • Slot ${space.slot}$labelPart"
         val badge = BadgeLogic.label(unread(space))
-        holder.url.text = QuotaLogic.label(quota(space)) +
+        holder.url.text = openedLabel.replaceFirstChar { it.uppercase() } +
+            " • " + QuotaLogic.label(quota(space)) +
             (if (badge.isNotEmpty()) "  $badge" else "")
         val history = quotaHistory(space)
         holder.sparkline.points = history

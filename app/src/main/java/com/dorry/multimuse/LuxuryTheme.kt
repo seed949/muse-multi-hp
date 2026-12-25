@@ -31,4 +31,26 @@ object LuxuryTheme {
         0xFFC96F86.toInt(), 0xFFA84A63.toInt(),
         0xFF8E3A55.toInt(), 0xFFB95A74.toInt(),
     )
+
+    /**
+     * v0.18.3: lapisan peredup wallpaper gambar sendiri. Nyaris pekat
+     * (alfa E8) supaya foto latar tinggal bayangan lembut dan teks di
+     * atasnya tetap terbaca — sebelumnya 66 sehingga wajah di foto
+     * tembus mengganggu kartu.
+     */
+    fun wallpaperScrim(): Int = 0xE8FBF3EE.toInt()
+
+    /**
+     * v0.18.3: tenangkan warna ikon slot untuk bilah bawah — campur
+     * 45% ke abu-plum supaya deretan ikon tidak warna-warni ramai,
+     * tapi identitas warna tiap slot tetap kelihatan.
+     */
+    fun calm(color: Int): Int {
+        fun mix(shift: Int, target: Int): Int {
+            val v = (color shr shift) and 0xFF
+            return (v * 0.55f + target * 0.45f).toInt().coerceIn(0, 255)
+        }
+        return (0xFF shl 24) or (mix(16, 0x6E) shl 16) or
+            (mix(8, 0x5A) shl 8) or mix(0, 0x66)
+    }
 }

@@ -20,7 +20,7 @@
         android:id="@+id/wallpaper_scrim"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#66FFF7FA"
+        android:background="#E8FBF3EE"
         android:visibility="gone" />
 
     <LinearLayout
@@ -28,9 +28,9 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:paddingStart="20dp"
-        android:paddingEnd="20dp"
-        android:paddingTop="20dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="16dp"
         android:paddingBottom="96dp">
 
         <!-- v0.17.2: blok kepala; di tema gambar sendiri diberi
@@ -46,7 +46,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/app_name"
-            android:textSize="29sp"
+            android:textSize="28sp"
             android:textStyle="bold"
             android:letterSpacing="-0.01"
             android:textColor="#FF241722" />
@@ -55,7 +55,7 @@
             android:id="@+id/subtitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginTop="4dp"
             android:text="@string/dashboard_subtitle"
             android:textSize="13sp"
             android:lineSpacingMultiplier="1.15"
@@ -67,14 +67,14 @@
             android:id="@+id/summary_card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:paddingStart="16dp"
-            android:paddingEnd="14dp"
-            android:paddingTop="10dp"
-            android:paddingBottom="10dp"
-            android:elevation="6dp"
+            android:paddingEnd="16dp"
+            android:paddingTop="12dp"
+            android:paddingBottom="12dp"
+            android:elevation="3dp"
             android:background="#FFFFFFFF">
 
             <TextView
@@ -101,13 +101,13 @@
         <EditText
             android:id="@+id/search_box"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
-            android:layout_marginTop="12dp"
+            android:layout_height="50dp"
+            android:layout_marginTop="10dp"
             android:hint="Cari nama atau label slot…"
             android:inputType="text"
             android:singleLine="true"
-            android:paddingStart="14dp"
-            android:paddingEnd="14dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
             android:textSize="14sp" />
 
         <!-- v0.17.2: chip dua baris penuh, tidak kepotong tepi kanan
@@ -115,7 +115,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="10dp"
             android:orientation="horizontal">
 
             <Button
@@ -129,23 +129,23 @@
                 android:id="@+id/chip_filter_in"
                 style="@style/ChipButton"
                 android:layout_width="0dp"
-                android:layout_weight="1.3"
-                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
                 android:text="Sudah login" />
 
             <Button
                 android:id="@+id/chip_filter_out"
                 style="@style/ChipButton"
                 android:layout_width="0dp"
-                android:layout_weight="1.3"
-                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
                 android:text="Belum login" />
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="8dp"
             android:orientation="horizontal">
 
             <Button
@@ -160,7 +160,7 @@
                 style="@style/ChipButton"
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:layout_marginStart="6dp"
+                android:layout_marginStart="8dp"
                 android:text="↻ Segarkan kuota" />
         </LinearLayout>
 
@@ -180,7 +180,7 @@
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="12dp"
             android:clipToPadding="false"
             android:paddingBottom="4dp" />
 
@@ -189,13 +189,13 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:layout_marginTop="8dp">
+            android:layout_marginTop="6dp">
 
             <Button
                 android:id="@+id/btn_add_space"
                 android:layout_width="0dp"
-                android:layout_height="56dp"
-                android:layout_weight="1.2"
+                android:layout_height="54dp"
+                android:layout_weight="1.15"
                 android:text="@string/add_space"
                 android:textSize="15sp"
                 android:textStyle="bold"
@@ -204,10 +204,10 @@
             <Button
                 android:id="@+id/btn_diskusi"
                 android:layout_width="0dp"
-                android:layout_height="52dp"
+                android:layout_height="54dp"
                 android:layout_weight="1"
-                android:layout_marginStart="8dp"
-                android:text="💬 Diskusi Discord"
+                android:layout_marginStart="10dp"
+                android:text="Diskusi Discord"
                 android:textSize="14sp"
                 android:textStyle="bold"
                 android:textAllCaps="false" />
@@ -218,7 +218,7 @@
         <Button
             android:id="@+id/btn_menu"
             android:layout_width="match_parent"
-            android:layout_height="56dp"
+            android:layout_height="54dp"
             android:layout_marginTop="10dp"
             android:text="☰ Menu"
             android:textSize="15sp"

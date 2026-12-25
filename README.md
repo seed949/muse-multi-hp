@@ -1,6 +1,8 @@
 # muse-multi-hp
 Muse Multi HP — multi-akun WebView untuk muse.ai
 
+v0.18.3 (25 Des 2026): dashboard dirapikan biar enak dipandang (DESAIN-V0183.md) — wallpaper diredupkan + lapisan nyaris pekat, kartu solid, jarak konsisten, teks slot dua baris tidak terpotong, tombol satu bahasa warna rose-gold, bilah slot lebih tenang. Fungsi tidak diubah.
+
 v0.18.2 (25 Des 2026): auto-approve saringan aturan Seed (DESAIN-V0182.md) — hanya sepele; uang/rugi dan Gmail/Shopee utama/Facebook/pencairan tidak pernah otomatis; upload/komen/login boleh untuk Low Budget, Multy 01, TikTok @seed10270, TikTok @jeruk.peres44, ZoyaLink, Agensi, GitHub; situs/aksi baru menunggu aturan percaya Seed; hanya Allow sekali; saklar hidup/mati + laporan aktivitas di panel Tugas.
 
 Fase 0 LOLOS (2026-12-03): login muse.ai berhasil di WebView + sesi bertahan setelah tutup-buka.

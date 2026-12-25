@@ -67,8 +67,8 @@ object Metallic {
         GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(
-                0xF2FFFDFC.toInt(), 0xF2F7E9E6.toInt(),
-                0xF2FBF2F0.toInt(), 0xF2F2DDD9.toInt(),
+                0xF7FFFDFC.toInt(), 0xF7F7E9E6.toInt(),
+                0xF7FBF2F0.toInt(), 0xF7F2DDD9.toInt(),
             ),
         ).apply {
             shape = GradientDrawable.RECTANGLE
