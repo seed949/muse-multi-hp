@@ -417,7 +417,7 @@ class MainActivity : Activity() {
      * Logika baca tidak berubah, hanya tampilan + urutan.
      */
     private fun showTaskPanel() {
-        val dark = DashboardPrefs.theme(this) == DashboardTheme.DARK
+        val dark = DashboardPrefs.effectiveDark(this)
         val bySlot = spaces.associateBy { it.slot }
         val rows = TaskPanelLogic.sorted(
             spaces.map { TaskPanelRow(it.slot, SlotStateStore.readTasks(this, it.slot)) },
@@ -436,7 +436,7 @@ class MainActivity : Activity() {
                 text = "Menunggu persetujuan (${approvalCards.size})"
                 textSize = 15f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(PanelUi.titleColor(dark))
+                setTextColor(PanelUi.titleColor(this@MainActivity, dark))
             })
             root.addView(PanelUi.spacer(this, 8))
             approvalCards.forEach { (space, card) ->
@@ -456,7 +456,7 @@ class MainActivity : Activity() {
                     text = space.name + if (asleep) " — slot tidur" else ""
                     textSize = 15f
                     setTypeface(null, Typeface.BOLD)
-                    setTextColor(PanelUi.cardTitleColor(dark, attention = true))
+                    setTextColor(PanelUi.cardTitleColor(this@MainActivity, dark, attention = true))
                 })
                 body.addView(TextView(this).apply {
                     text = if (asleep) {
@@ -466,7 +466,7 @@ class MainActivity : Activity() {
                         card.summary
                     }
                     textSize = 13f
-                    setTextColor(PanelUi.cardMutedColor(dark, attention = true))
+                    setTextColor(PanelUi.cardMutedColor(this@MainActivity, dark, attention = true))
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -559,7 +559,7 @@ class MainActivity : Activity() {
                 text = "Tugas semua akun"
                 textSize = 15f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(PanelUi.titleColor(dark))
+                setTextColor(PanelUi.titleColor(this@MainActivity, dark))
             })
             root.addView(PanelUi.spacer(this, 8))
         }
@@ -601,7 +601,7 @@ class MainActivity : Activity() {
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(
                     PanelUi.cardTitleColor(
-                        dark, TaskPanelLogic.needsAttention(counts),
+                        this@MainActivity, dark, TaskPanelLogic.needsAttention(counts),
                     ),
                 )
             })
@@ -611,7 +611,8 @@ class MainActivity : Activity() {
                     textSize = 12.5f
                     setTextColor(
                         PanelUi.cardMutedColor(
-                            dark, TaskPanelLogic.needsAttention(counts),
+                            this@MainActivity, dark,
+                            TaskPanelLogic.needsAttention(counts),
                         ),
                     )
                 })
@@ -800,7 +801,7 @@ class MainActivity : Activity() {
             text = "🛡️ Auto-approve aturan Seed"
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(PanelUi.titleColor(dark))
+            setTextColor(PanelUi.titleColor(this@MainActivity, dark))
         })
         root.addView(PanelUi.spacer(this, 6))
         root.addView(TextView(this).apply {
@@ -813,9 +814,9 @@ class MainActivity : Activity() {
             setTypeface(null, Typeface.BOLD)
             setTextColor(
                 if (!state.masterOn) {
-                    PanelUi.mutedColor(dark)
+                    PanelUi.mutedColor(this@MainActivity, dark)
                 } else {
-                    0xFF2E7D32.toInt()
+                    DashboardPrefs.variant(this@MainActivity).okText
                 },
             )
         })
@@ -868,12 +869,12 @@ class MainActivity : Activity() {
                 }) + " — ${slotName(rule.slot)}"
                 textSize = 13.5f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(PanelUi.titleColor(dark))
+                setTextColor(PanelUi.titleColor(this@MainActivity, dark))
             })
             body.addView(TextView(this).apply {
                 text = if (rule.enabled) "Aturan hidup" else "Aturan mati"
                 textSize = 12.5f
-                setTextColor(PanelUi.mutedColor(dark))
+                setTextColor(PanelUi.mutedColor(this@MainActivity, dark))
             })
             row.addView(body)
             val acts = LinearLayout(this).apply {
@@ -940,7 +941,7 @@ class MainActivity : Activity() {
                 text = "Laporan aktivitas"
                 textSize = 13.5f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(PanelUi.titleColor(dark))
+                setTextColor(PanelUi.titleColor(this@MainActivity, dark))
             })
             log.take(20).forEach { entry ->
                 root.addView(PanelUi.note(
@@ -967,7 +968,7 @@ class MainActivity : Activity() {
         val info = android.app.ActivityManager.MemoryInfo()
         am.getMemoryInfo(info)
         val alive = aliveSlotProcesses()
-        val dark = DashboardPrefs.theme(this) == DashboardTheme.DARK
+        val dark = DashboardPrefs.effectiveDark(this)
         val root = PanelUi.container(this, dark, "RAM")
         root.addView(PanelUi.spacer(this, 10))
         val card = PanelUi.card(this, dark)
@@ -976,12 +977,12 @@ class MainActivity : Activity() {
             text = RamLogic.label(info.availMem, info.totalMem)
             textSize = 16f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(PanelUi.titleColor(dark))
+            setTextColor(PanelUi.titleColor(this@MainActivity, dark))
         })
         body.addView(TextView(this).apply {
             text = "Slot yang masih hidup: ${alive.size} dari ${spaces.size}"
             textSize = 13f
-            setTextColor(PanelUi.mutedColor(dark))
+            setTextColor(PanelUi.mutedColor(this@MainActivity, dark))
         })
         card.addView(body)
         root.addView(card)
@@ -1058,17 +1059,17 @@ class MainActivity : Activity() {
 
     /** Chip filter aktif diberi aksen, yang lain netral. */
     private fun refreshFilterChips() {
-        val dark = DashboardPrefs.theme(this) == DashboardTheme.DARK
-        val card = if (dark) 0xFF102A4A.toInt() else 0xF7FFFFFF.toInt()
-        val title = if (dark) 0xFFF2F7FC.toInt() else 0xFF0B2440.toInt()
-        val accent = 0xFF155AAD.toInt()
+        val v = DashboardPrefs.variant(this)
+        val card = v.cardStops[0]
+        val title = v.text
+        val accent = v.primaryStops[1]
         fun chip(id: Int, active: Boolean) {
             findViewById<Button>(id).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(14).toFloat()
                     setColor(if (active) accent else card)
-                    setStroke(dp(1), 0x66D9930D)
+                    setStroke(dp(1), v.accentSoft)
                 }
                 setTextColor(if (active) Color.WHITE else title)
             }
@@ -1082,7 +1083,7 @@ class MainActivity : Activity() {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(14).toFloat()
                     setColor(card)
-                    setStroke(dp(1), 0x66D9930D)
+                    setStroke(dp(1), v.accentSoft)
                 }
                 setTextColor(title)
             }
@@ -1093,13 +1094,9 @@ class MainActivity : Activity() {
     private fun buildDock() {
         val dock = findViewById<LinearLayout>(R.id.dock)
         dock.removeAllViews()
-        val dark = DashboardPrefs.theme(this) == DashboardTheme.DARK
-        dock.background = if (dark) GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(32).toFloat()
-            setColor(0xE60A2138.toInt())
-            setStroke(dp(1), 0x33FFFFFF)
-        } else Metallic.dock(dp(32).toFloat(), dp(1))
+        val palette = DashboardPrefs.palette(this)
+        val v = DashboardPrefs.variant(this)
+        dock.background = Metallic.dock(v, dp(32).toFloat(), dp(1))
         // v0.15.1: ikon dock mengecil supaya semua muat selebar layar
         // (7 slot + Discord dulu meluber kepotong tepi).
         val iconDp = DockLogic.iconSizeDp(
@@ -1136,7 +1133,7 @@ class MainActivity : Activity() {
                 textSize = 20f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.WHITE)
-                background = Metallic.iconOval(LuxuryTheme.calm(space.color))
+                background = Metallic.iconOval(palette.calm(space.color))
                 contentDescription = "Buka ${space.name}"
                 setOnClickListener { openSpace(space) }
                 setOnLongClickListener { showSpaceMenu(space); true }
@@ -1150,7 +1147,7 @@ class MainActivity : Activity() {
             textSize = 18f
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(LuxuryTheme.PLUM)
+                setColor(v.deep)
             }
             contentDescription = "Diskusi Discord"
             setOnClickListener { openDiscord() }
@@ -1187,7 +1184,8 @@ class MainActivity : Activity() {
      * persetujuan menunggu.
      */
     private fun showToolsMenu() {
-        val dark = DashboardPrefs.theme(this) == DashboardTheme.DARK
+        val dark = DashboardPrefs.effectiveDark(this)
+        val v = DashboardPrefs.variant(this)
         val waiting = spaces.sumOf { ApprovalStore.readCards(this, it.slot).size }
         val root = PanelUi.container(this, dark, "Menu")
         root.addView(PanelUi.note(
@@ -1214,6 +1212,7 @@ class MainActivity : Activity() {
                 if (last <= 0L) "Belum pernah"
                 else DashboardLogic.relativeLabel(last, System.currentTimeMillis())
             }
+            "theme" -> DashboardPrefs.palette(this).label
             "task_panel" -> MenuLogic.taskStateLabel(waiting)
             "auto_approve" ->
                 if (AutoApproveStore.state(this).masterOn) "Aktif" else "Mati"
@@ -1297,8 +1296,8 @@ class MainActivity : Activity() {
                     }
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
-                        setColor(if (dark) 0xFF17365C.toInt() else 0xFFE3EDF7.toInt())
-                        setStroke(dp(1), LuxuryTheme.GOLD_SOFT)
+                        setColor(v.chipBg)
+                        setStroke(dp(1), v.accentSoft)
                     }
                 })
                 val texts = LinearLayout(this).apply {
@@ -1311,12 +1310,12 @@ class MainActivity : Activity() {
                     text = entry.label
                     textSize = 15f
                     setTypeface(null, Typeface.BOLD)
-                    setTextColor(PanelUi.titleColor(dark))
+                    setTextColor(PanelUi.titleColor(this@MainActivity, dark))
                 })
                 texts.addView(TextView(this).apply {
                     text = entry.description
                     textSize = 12f
-                    setTextColor(PanelUi.mutedColor(dark))
+                    setTextColor(PanelUi.mutedColor(this@MainActivity, dark))
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -1334,9 +1333,8 @@ class MainActivity : Activity() {
                     state.visibility = if (value.isEmpty()) View.GONE else View.VISIBLE
                     val (bg, fg) = when {
                         entry.id == "task_panel" -> 0xFFFFF3E0.toInt() to 0xFFB26A00.toInt()
-                        value == "Aktif" -> 0xFFDCEBFA.toInt() to 0xFF155AAD.toInt()
-                        dark -> 0xFF17365C.toInt() to 0xFFA9BED2.toInt()
-                        else -> 0xFFE3EDF7.toInt() to 0xFF405A72.toInt()
+                        value == "Aktif" -> v.chipBg to v.accentText
+                        else -> v.chipBg to v.muted
                     }
                     state.background = GradientDrawable().apply {
                         shape = GradientDrawable.RECTANGLE
@@ -1351,7 +1349,7 @@ class MainActivity : Activity() {
                 row.addView(TextView(this).apply {
                     text = "  ›"
                     textSize = 16f
-                    setTextColor(PanelUi.mutedColor(dark))
+                    setTextColor(PanelUi.mutedColor(this@MainActivity, dark))
                 })
                 row.setOnClickListener {
                     if (entry.id == "alerts") {
@@ -1390,8 +1388,8 @@ class MainActivity : Activity() {
                 }
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(if (dark) 0xFF155AAD.toInt() else 0xFFDCEBFA.toInt())
-                    setStroke(dp(1), LuxuryTheme.GOLD_SOFT)
+                    setColor(v.chipBg)
+                    setStroke(dp(1), v.accentSoft)
                 }
             })
             val headerTexts = LinearLayout(this).apply {
@@ -1404,12 +1402,12 @@ class MainActivity : Activity() {
                 text = folder.name
                 textSize = 15f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(PanelUi.titleColor(dark))
+                setTextColor(PanelUi.titleColor(this@MainActivity, dark))
             })
             headerTexts.addView(TextView(this).apply {
                 text = folder.summary
                 textSize = 12f
-                setTextColor(PanelUi.mutedColor(dark))
+                setTextColor(PanelUi.mutedColor(this@MainActivity, dark))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -1425,14 +1423,14 @@ class MainActivity : Activity() {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(999).toFloat()
-                    setColor(if (dark) 0xFF17365C.toInt() else 0xFFE3EDF7.toInt())
+                    setColor(v.chipBg)
                 }
-                setTextColor(PanelUi.mutedColor(dark))
+                setTextColor(PanelUi.mutedColor(this@MainActivity, dark))
             })
             val chevron = TextView(this).apply {
                 textSize = 16f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(PanelUi.mutedColor(dark))
+                setTextColor(PanelUi.mutedColor(this@MainActivity, dark))
                 setPadding(dp(8), 0, 0, 0)
             }
             chevron.text = "▸"
@@ -1472,27 +1470,147 @@ class MainActivity : Activity() {
         dialog.window?.setWindowAnimations(R.style.MenuDialogAnimation)
     }
 
+    /**
+     * v0.18.7: pemilih tema aplikasi — 8 tema berpratinjau warna,
+     * langsung berlaku dan tersimpan. Di bawahnya pilihan lama tetap
+     * ada: Sesuai tema / Gelap / Terang / Gambar sendiri, memakai tema
+     * yang sama (Gelap = varian gelap tema itu, Terang = variannya).
+     */
     private fun showThemeDialog() {
-        val labels = arrayOf("Biru metalik (khas Seed)", "Gelap", "Terang", "Gambar sendiri…")
-        val current = when (DashboardPrefs.theme(this)) {
-            DashboardTheme.PINK -> 0
-            DashboardTheme.DARK -> 1
-            DashboardTheme.LIGHT -> 2
-            DashboardTheme.CUSTOM -> 3
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Tema dashboard")
-            .setSingleChoiceItems(labels, current) { dialog, which ->
+        val dark = DashboardPrefs.effectiveDark(this)
+        val currentPalette = DashboardPrefs.palette(this)
+        val currentMode = DashboardPrefs.theme(this)
+        val root = PanelUi.container(this, dark, "Tema aplikasi")
+        root.addView(PanelUi.note(
+            this, dark,
+            "Ketuk tema untuk langsung memakainya. Pilihan tersimpan.",
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(2); bottomMargin = dp(10) }
+        })
+        lateinit var dialog: AlertDialog
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        AppPalette.entries.forEach { palette ->
+            val v = palette.natural()
+            val selected = palette == currentPalette
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = dp(8) }
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR, v.bgStops,
+                ).apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(18).toFloat()
+                    setStroke(dp(if (selected) 2 else 1), if (selected) v.accent else v.accentSoft)
+                }
+                contentDescription = "Tema " + palette.label +
+                    (if (selected) ", sedang dipakai" else "")
+            }
+            // Pratinjau: lingkaran gradasi utama + titik aksen.
+            row.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+                    marginEnd = dp(12)
+                }
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR, v.primaryStops,
+                ).apply {
+                    shape = GradientDrawable.OVAL
+                    setStroke(dp(2), v.accent)
+                }
+            })
+            val texts = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                )
+            }
+            texts.addView(TextView(this).apply {
+                text = palette.label
+                textSize = 15f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(v.text)
+            })
+            texts.addView(TextView(this).apply {
+                text = palette.description
+                textSize = 12f
+                setTextColor(v.muted)
+            })
+            row.addView(texts)
+            if (selected) {
+                row.addView(TextView(this).apply {
+                    text = "✓ Dipakai"
+                    textSize = 12f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(v.accentText)
+                    setPadding(dp(8), 0, 0, 0)
+                })
+            }
+            row.setOnClickListener {
+                DashboardPrefs.setPalette(this, palette)
                 dialog.dismiss()
-                when (which) {
-                    0 -> { DashboardPrefs.setTheme(this, DashboardTheme.PINK); applyTheme(); buildDock() }
-                    1 -> { DashboardPrefs.setTheme(this, DashboardTheme.DARK); applyTheme(); buildDock() }
-                    2 -> { DashboardPrefs.setTheme(this, DashboardTheme.LIGHT); applyTheme(); buildDock() }
-                    3 -> launchWallpaperPicker()
+                applyTheme(); buildDock(); refreshFilterChips()
+                Toast.makeText(
+                    this, "Tema " + palette.label + " dipakai",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            list.addView(row)
+        }
+        // Pilihan lama: terang/gelap/gambar sendiri untuk tema ini.
+        list.addView(TextView(this).apply {
+            text = "Terang / gelap untuk tema " + currentPalette.label
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(PanelUi.titleColor(this@MainActivity, dark))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(6); bottomMargin = dp(8) }
+        })
+        val modes = listOf(
+            DashboardTheme.PINK to "Sesuai tema",
+            DashboardTheme.DARK to "Gelap",
+            DashboardTheme.LIGHT to "Terang",
+            DashboardTheme.CUSTOM to "Gambar sendiri…",
+        )
+        modes.forEach { (mode, label) ->
+            val selected = mode == currentMode
+            val row = PanelUi.card(this, dark)
+            row.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(6) }
+            row.addView(TextView(this).apply {
+                text = if (selected) "●  $label" else "○  $label"
+                textSize = 14f
+                if (selected) setTypeface(null, Typeface.BOLD)
+                setTextColor(PanelUi.titleColor(this@MainActivity, dark))
+            })
+            row.setOnClickListener {
+                dialog.dismiss()
+                if (mode == DashboardTheme.CUSTOM) {
+                    launchWallpaperPicker()
+                } else {
+                    DashboardPrefs.setTheme(this, mode)
+                    applyTheme(); buildDock(); refreshFilterChips()
                 }
             }
-            .setNegativeButton("Batal", null)
-            .show()
+            list.addView(row)
+        }
+        root.addView(ScrollView(this).apply { addView(list) })
+        root.addView(PanelUi.spacer(this, 10))
+        root.addView(PanelUi.primaryButton(this, "Tutup") { dialog.dismiss() })
+        dialog = AlertDialog.Builder(this).setView(root).create()
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
     }
 
     private fun launchWallpaperPicker() {
@@ -1508,12 +1626,18 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Terapkan tema ke dashboard. Kartu tetap terbaca di semua tema;
-     *  wallpaper gambar sendiri diberi lapisan terang lembut. */
+    /**
+     * Terapkan tema aplikasi + mode terang/gelap ke dashboard.
+     * Kartu tetap terbaca di semua tema; wallpaper gambar sendiri
+     * diberi peredup mengikuti tema terpilih.
+     */
     private fun applyTheme() {
         val theme = DashboardPrefs.theme(this)
+        val palette = DashboardPrefs.palette(this)
+        val v = DashboardPrefs.variant(this)
+        val dark = v.dark
         // Fitur 7: proses slot membaca tema dari file bersama.
-        ThemeFile.write(this, theme.name)
+        ThemeFile.write(this, AppThemeLogic.fileContent(theme, palette))
         val root = findViewById<FrameLayout>(R.id.root)
         val wallpaper = findViewById<ImageView>(R.id.wallpaper)
         val scrim = findViewById<View>(R.id.wallpaper_scrim)
@@ -1521,30 +1645,22 @@ class MainActivity : Activity() {
         val subtitle = findViewById<TextView>(R.id.subtitle)
         val summaryCard = findViewById<LinearLayout>(R.id.summary_card)
         val summaryText = findViewById<TextView>(R.id.summary_text)
-        val dark = theme == DashboardTheme.DARK
-        // Ikon status/navigation bar gelap di tema terang, terang di gelap.
-        SystemBars.paint(
-            this,
-            if (dark) 0xFF071426.toInt() else 0xFFF4F8FC.toInt(),
-            lightIcons = !dark,
-        )
+        // Ikon status/navigation bar mengikuti terang/gelap tema.
+        SystemBars.paint(this, v.bgStops[0], lightIcons = !dark)
         wallpaper.visibility = View.GONE
         scrim.visibility = View.GONE
         when (theme) {
-            DashboardTheme.PINK -> root.background = Metallic.background()
-            DashboardTheme.LIGHT -> root.setBackgroundColor(0xFFEAF1F8.toInt())
-            DashboardTheme.DARK -> root.background = Metallic.darkBackground()
             DashboardTheme.CUSTOM -> {
-                root.setBackgroundColor(0xFFF4F8FC.toInt())
+                root.setBackgroundColor(v.bgStops[0])
                 val uri = DashboardPrefs.wallpaperUri(this)
                 if (uri != null) {
                     try {
                         wallpaper.setImageURI(uri)
-                        // v0.18.3: foto diredupkan + lapisan nyaris
-                        // pekat, latar tinggal bayangan lembut.
+                        // Foto diredupkan + peredup nyaris pekat ikut
+                        // tema, latar tinggal bayangan lembut.
                         wallpaper.alpha = 0.4f
                         wallpaper.visibility = View.VISIBLE
-                        scrim.setBackgroundColor(LuxuryTheme.wallpaperScrim())
+                        scrim.setBackgroundColor(v.wallpaperScrim())
                         scrim.visibility = View.VISIBLE
                     } catch (e: Exception) {
                         wallpaper.visibility = View.GONE
@@ -1552,21 +1668,22 @@ class MainActivity : Activity() {
                     }
                 }
             }
+            // Sesuai tema / Gelap / Terang: gradasi tema terpilih.
+            // Terang dulu latar polos; kini gradasi varian terang tema
+            // yang sama supaya pilihan tema tetap terlihat.
+            else -> root.background = Metallic.background(v)
         }
-        val titleColor = if (dark) 0xFFF2F7FC.toInt() else 0xFF0B2440.toInt()
-        val mutedColor = if (dark) 0xFFA9BED2.toInt() else 0xFF4E6478.toInt()
-        val cardColor = if (dark) 0xFF102A4A.toInt() else 0xFFFFFFFF.toInt()
-        title.setTextColor(titleColor)
-        subtitle.setTextColor(mutedColor)
-        // v0.17.2: di tema gambar sendiri, kepala dashboard diberi
-        // lapisan lembut supaya petunjuk tidak tertutup gambar latar.
+        title.setTextColor(v.text)
+        subtitle.setTextColor(v.muted)
+        // Di gambar sendiri, kepala dashboard diberi lapisan lembut
+        // supaya petunjuk tidak tertutup gambar latar.
         findViewById<LinearLayout>(R.id.header_block).apply {
             if (theme == DashboardTheme.CUSTOM) {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(20).toFloat()
-                    setColor(0xF5FFFFFF.toInt())
-                    setStroke(dp(1), LuxuryTheme.GOLD_SOFT)
+                    setColor((v.cardStops[0] and 0x00FFFFFF) or 0xF5000000.toInt())
+                    setStroke(dp(1), v.accentSoft)
                 }
                 setPadding(dp(16), dp(14), dp(16), dp(14))
             } else {
@@ -1574,48 +1691,34 @@ class MainActivity : Activity() {
                 setPadding(0, 0, 0, 0)
             }
         }
-        summaryText.setTextColor(titleColor)
-        summaryCard.background = if (dark) GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(20).toFloat()
-            setColor(cardColor)
-        } else Metallic.card(dp(20).toFloat())
-        findViewById<TextView>(R.id.summary_title).setTextColor(
-            if (dark) 0xFF8FC1F2.toInt() else 0xFF155AAD.toInt(),
-        )
+        summaryText.setTextColor(v.text)
+        summaryCard.background = Metallic.card(v, dp(20).toFloat())
+        findViewById<TextView>(R.id.summary_title).setTextColor(v.accentText)
         findViewById<EditText>(R.id.search_box).apply {
-            background = if (dark) GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(16).toFloat()
-                setColor(cardColor)
-            } else Metallic.card(dp(16).toFloat())
-            setTextColor(titleColor)
-            setHintTextColor(mutedColor)
+            background = Metallic.card(v, dp(16).toFloat())
+            setTextColor(v.text)
+            setHintTextColor(v.muted)
         }
-        adapter.metallicCards = !dark
-        adapter.cardColor = cardColor
-        adapter.titleColor = titleColor
-        adapter.mutedColor = mutedColor
+        adapter.variant = v
         adapter.notifyDataSetChanged()
-        // Tombol utama pink metalik, sisanya kartu lembut.
         findViewById<Button>(R.id.btn_add_space).apply {
-            background = Metallic.primaryButton(dp(16).toFloat())
-            setTextColor(Color.WHITE)
+            background = Metallic.primaryButton(v, dp(16).toFloat())
+            setTextColor(v.onPrimary)
             elevation = dp(2).toFloat()
         }
-        styleButton(R.id.btn_diskusi, cardColor, titleColor)
-        styleButton(R.id.btn_menu, cardColor, titleColor)
+        styleButton(R.id.btn_diskusi, v)
+        styleButton(R.id.btn_menu, v)
     }
 
-    private fun styleButton(id: Int, bg: Int, fg: Int) {
+    private fun styleButton(id: Int, v: ThemeVariant) {
         findViewById<Button>(id).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(16).toFloat()
-                setColor(bg)
-                setStroke(dp(1), 0x66D9930D)
+                setColor(v.cardStops[0])
+                setStroke(dp(1), v.accentSoft)
             }
-            setTextColor(fg)
+            setTextColor(v.text)
             elevation = dp(1).toFloat()
         }
     }

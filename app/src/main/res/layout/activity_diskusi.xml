@@ -5,6 +5,7 @@
      WebView per proses, lihat DiskusiActivity); wadah di sini hanya
      FrameLayout untuk WebView panel instance ini. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/diskusi_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
@@ -12,6 +13,7 @@
 
     <!-- Bilah atas: judul + muat ulang panel aktif -->
     <LinearLayout
+        android:id="@+id/diskusi_topbar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
@@ -22,6 +24,7 @@
         android:paddingBottom="10dp">
 
         <TextView
+            android:id="@+id/diskusi_title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -155,6 +158,7 @@
 
     <!-- Petunjuk singkat — jujur soal login + kerapuhan adapter -->
     <TextView
+        android:id="@+id/diskusi_hint"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingStart="12dp"

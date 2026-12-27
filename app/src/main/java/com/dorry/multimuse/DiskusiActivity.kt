@@ -8,6 +8,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -26,6 +27,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import com.dorry.multimuse.data.ThemeFile
 import org.json.JSONObject
 import org.json.JSONTokener
 
@@ -303,7 +305,7 @@ open class DiskusiActivity : Activity() {
         panelWebView = wv
         container.addView(wv)
         wv.loadUrl(panels[panelIndex].url)
-        refreshTabs()
+        applyDiskusiTheme()
     }
 
     override fun onResume() {
@@ -312,7 +314,7 @@ open class DiskusiActivity : Activity() {
         if (checkLock()) return
         // Nama panel bisa berubah dari instance lain selagi instance ini
         // di latar — baca segar setiap kali kembali ke depan.
-        if (::tabButtons.isInitialized) refreshTabs()
+        if (::tabButtons.isInitialized) applyDiskusiTheme()
     }
 
     override fun onPause() {
@@ -391,15 +393,68 @@ open class DiskusiActivity : Activity() {
     /** Sorot tab instance ini + perbarui semua label tab (nama bisa
      *  berubah dari instance lain). */
     private fun refreshTabs() {
+        val v = currentVariant()
         tabButtons.forEachIndexed { i, button ->
             button.text = displayName(i)
             val selected = i == panelIndex
-            button.setBackgroundColor(
-                if (selected) 0xFF155AAD.toInt() else 0xFFE0E0E0.toInt(),
+            button.background = if (selected) {
+                GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR, v.primaryStops,
+                ).apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 12f * resources.displayMetrics.density
+                }
+            } else {
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 12f * resources.displayMetrics.density
+                    setColor(v.cardStops[0])
+                    setStroke(1, v.accentSoft)
+                }
+            }
+            button.setTextColor(if (selected) v.onPrimary else v.text)
+        }
+    }
+
+    /** v0.18.7: tema aplikasi dibaca dari file bersama (proses sendiri). */
+    private fun currentVariant(): ThemeVariant {
+        val raw = ThemeFile.read(this)
+        return ThemeSync.palette(raw).variant(ThemeSync.isDark(raw))
+    }
+
+    /** Terapkan tema ke ruangan diskusi: latar, bilah atas, tab,
+     *  petunjuk, kotak input, dan tombol aksi. */
+    private fun applyDiskusiTheme() {
+        try {
+            val v = currentVariant()
+            SystemBars.paint(this, v.deep, lightIcons = false)
+            findViewById<View>(R.id.diskusi_root).background =
+                Metallic.background(v)
+            findViewById<View>(R.id.diskusi_topbar).setBackgroundColor(v.deep)
+            findViewById<TextView>(R.id.diskusi_title)
+                .setTextColor(0xFFFFFFFF.toInt())
+            findViewById<Button>(R.id.btn_reload_panel)
+                .setTextColor(0xFFFFFFFF.toInt())
+            findViewById<TextView>(R.id.diskusi_hint).setTextColor(v.muted)
+            inputText.background = Metallic.card(
+                v, 14f * resources.displayMetrics.density,
             )
-            button.setTextColor(
-                if (selected) 0xFFFFFFFF.toInt() else 0xFF1A1A2E.toInt(),
+            inputText.setTextColor(v.text)
+            inputText.setHintTextColor(v.muted)
+            btnSendAll.background = Metallic.primaryButton(
+                v, 14f * resources.displayMetrics.density,
             )
+            btnSendAll.setTextColor(v.onPrimary)
+            listOf(btnCorrect, btnRelay).forEach { btn ->
+                btn.background = Metallic.card(
+                    v, 14f * resources.displayMetrics.density,
+                )
+                btn.setTextColor(v.text)
+            }
+            // Tombol STOP tetap merah darurat di semua tema.
+            refreshTabs()
+        } catch (e: Exception) {
+            // Tema gagal diterapkan tidak boleh mengganggu ruangan.
         }
     }
 

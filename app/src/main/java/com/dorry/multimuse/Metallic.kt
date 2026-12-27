@@ -74,6 +74,39 @@ object Metallic {
             setStroke(strokePx, LuxuryTheme.GOLD_SOFT)
         }
 
+    // ---- v0.18.7: bentuk yang sama, warna dari tema terpilih ----
+
+    fun background(v: ThemeVariant): GradientDrawable = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR, v.bgStops,
+    )
+
+    fun card(v: ThemeVariant, cornerRadiusPx: Float): GradientDrawable =
+        GradientDrawable(
+            GradientDrawable.Orientation.TL_BR, v.cardStops,
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = cornerRadiusPx
+            setStroke(1, v.accentSoft)
+        }
+
+    fun primaryButton(v: ThemeVariant, cornerRadiusPx: Float): GradientDrawable =
+        GradientDrawable(
+            GradientDrawable.Orientation.TL_BR, v.primaryStops,
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = cornerRadiusPx
+            setStroke(1, v.accentSoft)
+        }
+
+    fun dock(v: ThemeVariant, cornerRadiusPx: Float, strokePx: Int): GradientDrawable =
+        GradientDrawable(
+            GradientDrawable.Orientation.TL_BR, v.dockStops(),
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = cornerRadiusPx
+            setStroke(strokePx, v.accentSoft)
+        }
+
     /** Ikon slot bulat: warna slot dengan kilap logam. */
     fun iconOval(color: Int): GradientDrawable =
         GradientDrawable(

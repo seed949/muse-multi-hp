@@ -58,6 +58,7 @@ object DashboardPrefs {
     private const val PREFS = "muse_multi_dashboard"
     private const val KEY_THEME = "theme"
     private const val KEY_WALLPAPER = "wallpaper_uri"
+    private const val KEY_PALETTE = "app_palette"
 
     fun theme(context: Context): DashboardTheme =
         DashboardLogic.parseTheme(
@@ -69,6 +70,32 @@ object DashboardPrefs {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_THEME, theme.name.lowercase()).apply()
     }
+
+    /** v0.18.7: tema aplikasi terpilih (8 pilihan), menetap. */
+    fun palette(context: Context): AppPalette =
+        AppPalette.parse(
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_PALETTE, null),
+        )
+
+    /** Pilih tema: langsung berlaku dengan rupa aslinya (mode
+     *  "Sesuai tema"); Gelap/Terang/Gambar sendiri tetap bisa dipilih
+     *  sesudahnya dan memakai tema yang sama. */
+    fun setPalette(context: Context, palette: AppPalette) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_PALETTE, palette.id)
+            .putString(KEY_THEME, DashboardTheme.PINK.name.lowercase())
+            .apply()
+    }
+
+    /** Gelap/terang yang benar-benar tampil (mode lama + tema). */
+    fun effectiveDark(context: Context): Boolean =
+        AppThemeLogic.effectiveDark(theme(context), palette(context))
+
+    /** Varian warna yang sedang tampil. */
+    fun variant(context: Context): ThemeVariant =
+        AppThemeLogic.variant(theme(context), palette(context))
 
     fun wallpaperUri(context: Context): Uri? =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

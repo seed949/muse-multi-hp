@@ -194,6 +194,15 @@ object DownloadLogic {
 // ---------- 7. Tema nyambung ----------
 
 object ThemeSync {
-    /** Hanya tema Gelap yang membuat halaman Muse ikut gelap. */
-    fun isDark(themeName: String?): Boolean = themeName?.lowercase() == "dark"
+    /**
+     * v0.18.7: file tema berisi "dark|id_tema" / "light|id_tema"
+     * (terang/gelap yang benar-benar tampil di dashboard, termasuk
+     * tema gelap seperti Hitam Emas). Format lama "dark" tetap terbaca.
+     * Hanya tampil gelap yang membuat halaman Muse ikut gelap.
+     */
+    fun isDark(themeName: String?): Boolean =
+        AppThemeLogic.parseFile(themeName).first
+
+    fun palette(themeName: String?): AppPalette =
+        AppThemeLogic.parseFile(themeName).second
 }

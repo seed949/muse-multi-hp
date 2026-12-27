@@ -40,7 +40,7 @@ object MenuLogic {
 
     /** Urutan tampil di panel; 13 fungsi lama, tidak ada yang hilang. */
     val entries: List<Entry> = listOf(
-        Entry("theme", GROUP_TAMPILAN, "🎨", "Tema", "Warna dashboard atau gambar sendiri"),
+        Entry("theme", GROUP_TAMPILAN, "🎨", "Tema aplikasi", "8 tema warna, terang/gelap, atau gambar sendiri"),
         Entry("lock", GROUP_TAMPILAN, "🔒", "Kunci", "PIN dan sidik jari pengunci aplikasi"),
         Entry("backup", GROUP_DATA, "💾", "Backup", "Simpan daftar Space ke file"),
         Entry("restore", GROUP_DATA, "♻️", "Pulihkan", "Kembalikan daftar Space dari file"),

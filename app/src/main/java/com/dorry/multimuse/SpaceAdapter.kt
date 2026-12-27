@@ -23,11 +23,9 @@ class SpaceAdapter(
     private val onLongPress: (Space) -> Unit,
 ) : RecyclerView.Adapter<SpaceAdapter.ViewHolder>() {
 
-    var cardColor: Int = 0xFFFFFFFF.toInt()
-    /** Kartu pink metalik di tema terang (v0.15.1). */
-    var metallicCards: Boolean = true
-    var titleColor: Int = 0xFF0B2440.toInt()
-    var mutedColor: Int = 0xFF4E6478.toInt()
+    /** v0.18.7: varian tema aplikasi yang sedang tampil. Warna ikon
+     *  slot pilihan pengguna tidak diubah. */
+    var variant: ThemeVariant = AppPalette.DEFAULT.light
     var lastOpened: (Space) -> Long = { 0L }
     var loginState: (Space) -> LoginState = { LoginState.UNKNOWN }
     /** v0.18.5: kapan status login terakhir dicek; kapan sesi tercatat
@@ -68,9 +66,7 @@ class SpaceAdapter(
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val space = spaces[position]
         val density = holder.itemView.resources.displayMetrics.density
-        holder.itemView.background = if (metallicCards) {
-            Metallic.card(20f * density)
-        } else Metallic.darkCard(20f * density)
+        holder.itemView.background = Metallic.card(variant, 20f * density)
         val bitmap = if (space.avatarFile.isEmpty()) null else {
             avatarCache.getOrPut(space.avatarFile) {
                 AvatarStore.load(holder.itemView.context, space.avatarFile)
@@ -93,7 +89,7 @@ class SpaceAdapter(
             holder.icon.background = Metallic.iconOval(space.color)
         }
         holder.name.text = space.name
-        holder.name.setTextColor(titleColor)
+        holder.name.setTextColor(variant.text)
         val opened = lastOpened(space)
         val openedLabel = if (opened > 0L) {
             "terakhir dibuka ${DashboardLogic.relativeLabel(opened, System.currentTimeMillis())}"
@@ -155,9 +151,9 @@ class SpaceAdapter(
         val lowQuota = q != null && q.percentLeft < AlertLogic.LOW_QUOTA_PERCENT
         holder.url.setTextColor(
             when {
-                lowQuota -> 0xFFC62828.toInt()
-                freshness == QuotaFreshnessLogic.Freshness.STALE -> 0xFFB26A00.toInt()
-                else -> mutedColor
+                lowQuota -> variant.dangerText
+                freshness == QuotaFreshnessLogic.Freshness.STALE -> variant.warnText
+                else -> variant.muted
             },
         )
         val history = quotaHistory(space)
@@ -165,9 +161,9 @@ class SpaceAdapter(
         holder.sparkline.lineColor = space.color
         holder.sparkline.visibility =
             if (history.size >= 2) View.VISIBLE else View.GONE
-        holder.status.setTextColor(mutedColor)
-        holder.chevron.setTextColor(mutedColor)
-        holder.drag.setTextColor(mutedColor)
+        holder.status.setTextColor(variant.muted)
+        holder.chevron.setTextColor(variant.muted)
+        holder.drag.setTextColor(variant.muted)
         // v0.16.9: tahan di mana pun pada kartu harus memunculkan menu.
         // Listener dipasang di kartu DAN view anak non-pegangan, supaya
         // sentuhan yang mendarat di avatar/nama/status tidak hilang.

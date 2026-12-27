@@ -1,6 +1,7 @@
 package com.dorry.multimuse
 
 import android.app.Activity
+import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -19,11 +20,12 @@ object PanelUi {
     fun dp(activity: Activity, v: Int): Int =
         (v * activity.resources.displayMetrics.density).toInt()
 
-    fun titleColor(dark: Boolean): Int =
-        if (dark) LuxuryTheme.TEXT_DARK else LuxuryTheme.TEXT_LIGHT
+    /** v0.18.7: warna teks mengikuti tema aplikasi terpilih. */
+    fun titleColor(context: Context, dark: Boolean): Int =
+        DashboardPrefs.palette(context).variant(dark).text
 
-    fun mutedColor(dark: Boolean): Int =
-        if (dark) LuxuryTheme.MUTED_DARK else LuxuryTheme.MUTED_LIGHT
+    fun mutedColor(context: Context, dark: Boolean): Int =
+        DashboardPrefs.palette(context).variant(dark).muted
 
     /**
      * v0.18.6: kartu perhatian selalu berlatar krem/amber terang di
@@ -31,23 +33,21 @@ object PanelUi {
      * nama slot putih di atas krem nyaris tidak terbaca (bukti
      * tangkapan layar Zeed).
      */
-    fun cardTitleColor(dark: Boolean, attention: Boolean): Int =
-        if (attention) LuxuryTheme.ATTENTION_TEXT else titleColor(dark)
+    fun cardTitleColor(context: Context, dark: Boolean, attention: Boolean): Int =
+        if (attention) LuxuryTheme.ATTENTION_TEXT else titleColor(context, dark)
 
-    fun cardMutedColor(dark: Boolean, attention: Boolean): Int =
-        if (attention) LuxuryTheme.ATTENTION_MUTED else mutedColor(dark)
+    fun cardMutedColor(context: Context, dark: Boolean, attention: Boolean): Int =
+        if (attention) LuxuryTheme.ATTENTION_MUTED else mutedColor(context, dark)
 
     /** Wadah dialog: perak platinum (atau biru malam) + judul besar. */
     fun container(activity: Activity, dark: Boolean, title: String): LinearLayout {
+        val v = DashboardPrefs.palette(activity).variant(dark)
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(activity, 18), dp(activity, 16), dp(activity, 18), dp(activity, 14))
-            background = if (dark) Metallic.darkBackground().apply {
+            background = Metallic.background(v).apply {
                 cornerRadius = dp(activity, 28).toFloat()
-                setStroke(1, LuxuryTheme.GOLD_SOFT)
-            } else Metallic.background().apply {
-                cornerRadius = dp(activity, 28).toFloat()
-                setStroke(1, LuxuryTheme.GOLD_SOFT)
+                setStroke(1, v.accentSoft)
             }
             elevation = dp(activity, 8).toFloat()
         }
@@ -56,7 +56,7 @@ object PanelUi {
             textSize = 22f
             letterSpacing = 0.01f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(titleColor(dark))
+            setTextColor(titleColor(activity, dark))
         })
         // Garis emas tipis di bawah judul panel (aksen mewah v0.17.3).
         root.addView(View(activity).apply {
@@ -65,15 +65,16 @@ object PanelUi {
             }
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(LuxuryTheme.GOLD, 0x00C9973F),
+                intArrayOf(v.accent, v.accent and 0x00FFFFFF),
             ).apply { cornerRadius = dp(activity, 2).toFloat() }
         })
         return root
     }
 
     /** Kartu putih metalik (atau gelap) untuk satu baris panel. */
-    fun card(activity: Activity, dark: Boolean, attention: Boolean = false): LinearLayout =
-        LinearLayout(activity).apply {
+    fun card(activity: Activity, dark: Boolean, attention: Boolean = false): LinearLayout {
+        val v = DashboardPrefs.palette(activity).variant(dark)
+        return LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(activity, 14), dp(activity, 11), dp(activity, 14), dp(activity, 11))
@@ -86,15 +87,10 @@ object PanelUi {
                     cornerRadius = dp(activity, 20).toFloat()
                     setStroke(dp(activity, 2), 0xFFE64A19.toInt())
                 }
-                dark -> GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(activity, 20).toFloat()
-                    setColor(0xFF102A4A.toInt())
-                    setStroke(1, 0x33FFFFFF)
-                }
-                else -> Metallic.card(dp(activity, 18).toFloat())
+                else -> Metallic.card(v, dp(activity, 18).toFloat())
             }
         }
+    }
 
     /** Pil status: angka besar + label kecil di bawahnya. */
     fun chip(
@@ -136,7 +132,11 @@ object PanelUi {
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
             setPadding(0, dp(activity, 13), 0, dp(activity, 13))
-            background = Metallic.primaryButton(dp(activity, 18).toFloat())
+            background = Metallic.primaryButton(
+                DashboardPrefs.palette(activity).variant(
+                    DashboardPrefs.effectiveDark(activity),
+                ), dp(activity, 18).toFloat(),
+            )
             elevation = dp(activity, 4).toFloat()
             setOnClickListener { onClick() }
         }
@@ -147,7 +147,7 @@ object PanelUi {
             text = label
             textSize = 14f
             gravity = Gravity.CENTER
-            setTextColor(mutedColor(dark))
+            setTextColor(mutedColor(activity, dark))
             setPadding(0, dp(activity, 11), 0, dp(activity, 4))
             setOnClickListener { onClick() }
         }
@@ -165,6 +165,6 @@ object PanelUi {
         TextView(activity).apply {
             this.text = text
             textSize = 12.5f
-            setTextColor(cardMutedColor(dark, attention))
+            setTextColor(cardMutedColor(activity, dark, attention))
         }
 }

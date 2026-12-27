@@ -9,6 +9,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -944,46 +945,45 @@ open class SpaceActivity : Activity() {
     }
 
     /**
-     * Bilah atas slot elegan v0.17: pil seragam selaras dashboard.
-     * Tema Gelap = bilah plum gelap + pil gelap; tema lain = rose
-     * sangat pucat + pil putih. Fungsi/ID tombol tidak berubah.
+     * Bilah atas slot v0.18.7: mengikuti tema aplikasi terpilih
+     * (dibaca dari file bersama, karena slot proses sendiri).
+     * Fungsi/ID tombol tidak berubah.
      */
     private fun applyTopbarTheme() {
         try {
-            val dark = ThemeSync.isDark(ThemeFile.read(this))
-            SystemBars.paint(
-                this,
-                if (dark) 0xFF0A2138.toInt() else 0xFFF5F9FD.toInt(),
-                lightIcons = !dark,
-            )
+            val raw = ThemeFile.read(this)
+            val dark = ThemeSync.isDark(raw)
+            val v = ThemeSync.palette(raw).variant(dark)
+            SystemBars.paint(this, v.bgStops[0], lightIcons = !dark)
             val topbar = findViewById<View>(R.id.space_topbar)
-            topbar.setBackgroundColor(
-                if (dark) 0xFF0A2138.toInt() else 0xFFF5F9FD.toInt(),
-            )
-            val titleColor = if (dark) 0xFFF2F7FC.toInt() else 0xFF0B2440.toInt()
-            findViewById<TextView>(R.id.space_title).setTextColor(titleColor)
-            findViewById<TextView>(R.id.zoom_label).setTextColor(titleColor)
-            val pill = if (dark) R.drawable.pill_dark else R.drawable.pill_white
+            topbar.setBackgroundColor(v.bgStops[0])
+            findViewById<TextView>(R.id.space_title).setTextColor(v.text)
+            findViewById<TextView>(R.id.zoom_label).setTextColor(v.text)
+            fun pill(): GradientDrawable = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 999f
+                setColor(v.cardStops[0])
+                setStroke(1, v.accentSoft)
+            }
             listOf(R.id.btn_switch_account, R.id.btn_fullscreen).forEach { id ->
                 findViewById<Button>(id).apply {
-                    setBackgroundResource(pill)
-                    setTextColor(titleColor)
+                    background = pill()
+                    setTextColor(v.text)
                 }
             }
-            findViewById<View>(R.id.zoom_group).setBackgroundResource(pill)
+            findViewById<View>(R.id.zoom_group).background = pill()
             listOf(R.id.btn_zoom_out, R.id.btn_zoom_in).forEach { id ->
-                findViewById<Button>(id).setTextColor(titleColor)
+                findViewById<Button>(id).setTextColor(v.text)
             }
-            findViewById<View>(R.id.download_bar).setBackgroundResource(
-                if (dark) R.drawable.card_dark else R.drawable.card_soft,
-            )
-            findViewById<TextView>(R.id.download_text).setTextColor(titleColor)
+            findViewById<View>(R.id.download_bar).background =
+                Metallic.card(v, 16f * resources.displayMetrics.density)
+            findViewById<TextView>(R.id.download_text).setTextColor(v.text)
         } catch (e: Exception) {
             // Tema gagal diterapkan tidak boleh mengganggu slot.
         }
     }
 
-    /** Tema Gelap dashboard membuat halaman Muse ikut gelap (fitur 7). */
+    /** Tampil gelap di dashboard membuat halaman Muse ikut gelap. */    /** Tema Gelap dashboard membuat halaman Muse ikut gelap (fitur 7). */
     private fun applyThemeSync(wv: WebView) {
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {

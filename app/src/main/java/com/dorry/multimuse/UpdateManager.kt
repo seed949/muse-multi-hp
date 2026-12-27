@@ -73,7 +73,7 @@ object UpdateManager {
         onPrimary: () -> Unit,
         quietLabel: String? = null,
     ) {
-        val dark = DashboardPrefs.theme(activity) == DashboardTheme.DARK
+        val dark = DashboardPrefs.effectiveDark(activity)
         val root = PanelUi.container(activity, dark, title)
         root.addView(PanelUi.spacer(activity, 10))
         root.addView(PanelUi.note(activity, dark, message).apply { textSize = 14f })
