@@ -8,14 +8,14 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#FFF7F5F0">
+    android:background="#FFFFF9F0">
 
     <!-- Bilah atas: judul + muat ulang panel aktif -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:background="#FF1A1A2E"
+        android:background="#FF0B3D2E"
         android:padding="12dp">
 
         <TextView
@@ -135,7 +135,7 @@
         android:paddingTop="6dp"
         android:text="@string/diskusi_hint"
         android:textSize="12sp"
-        android:textColor="#FF666666" />
+        android:textColor="#FF5F7268" />
 
     <!-- Bar input bersama -->
     <LinearLayout

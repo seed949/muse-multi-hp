@@ -26,8 +26,8 @@ class SpaceAdapter(
     var cardColor: Int = 0xFFFFFFFF.toInt()
     /** Kartu pink metalik di tema terang (v0.15.1). */
     var metallicCards: Boolean = true
-    var titleColor: Int = 0xFF241722.toInt()
-    var mutedColor: Int = 0xFF7A6472.toInt()
+    var titleColor: Int = 0xFF14342A.toInt()
+    var mutedColor: Int = 0xFF5F7268.toInt()
     var lastOpened: (Space) -> Long = { 0L }
     var loginState: (Space) -> LoginState = { LoginState.UNKNOWN }
     /** v0.16: kuota terbaca + badge balasan baru per slot. */

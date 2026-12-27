@@ -3,11 +3,10 @@ package com.dorry.multimuse
 import android.graphics.drawable.GradientDrawable
 
 /**
- * Rose elegan (v0.16.9, laporan Seed: pink lama kurang elegan):
- * latar rose pucat bersih, kartu nyaris putih bergaris halus, aksen
- * rose tua yang tenang. Identitas pink dipertahankan, kejenuhan
- * diturunkan. Teks tetap kontras: latar terang teks arang, tombol
- * utama rose tua teks putih.
+ * v0.18.4 zamrud-pasir: latar pasir hangat bersih, kartu nyaris
+ * putih bergaris emas halus, aksen zamrud dalam yang tenang. Teks
+ * tetap kontras: latar terang teks tinta hijau gelap, tombol utama
+ * zamrud dalam teks putih.
  */
 object Metallic {
 
@@ -22,17 +21,17 @@ object Metallic {
             (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
 
-    /** Latar dashboard v0.17.3: rose-gold pucat mewah. */
+    /** Latar dashboard v0.18.4: pasir hangat. */
     fun background(): GradientDrawable = GradientDrawable(
         GradientDrawable.Orientation.TL_BR, LuxuryTheme.backgroundStops(),
     )
 
-    /** Latar gelap v0.17.3: plum malam bergradasi, bukan hitam polos. */
+    /** Latar gelap v0.18.4: zamrud malam bergradasi, bukan hitam polos. */
     fun darkBackground(): GradientDrawable = GradientDrawable(
         GradientDrawable.Orientation.TL_BR, LuxuryTheme.darkBackgroundStops(),
     )
 
-    /** Kartu gelap mewah: plum lembut + garis emas sangat tipis. */
+    /** Kartu gelap: zamrud lembut + garis emas sangat tipis. */
     fun darkCard(cornerRadiusPx: Float): GradientDrawable =
         GradientDrawable(
             GradientDrawable.Orientation.TL_BR, LuxuryTheme.darkCardStops(),
@@ -42,7 +41,7 @@ object Metallic {
             setStroke(1, LuxuryTheme.GOLD_SOFT)
         }
 
-    /** Kartu: nyaris putih, garis tepi rose halus. */
+    /** Kartu: nyaris putih hangat, garis tepi emas halus. */
     fun card(cornerRadiusPx: Float): GradientDrawable =
         GradientDrawable(
             GradientDrawable.Orientation.TL_BR, LuxuryTheme.cardStops(),
@@ -52,7 +51,7 @@ object Metallic {
             setStroke(1, LuxuryTheme.GOLD_SOFT)
         }
 
-    /** Tombol utama: rose tua tenang, teks putih tetap terbaca. */
+    /** Tombol utama: zamrud dalam tenang, teks putih tetap terbaca. */
     fun primaryButton(cornerRadiusPx: Float): GradientDrawable =
         GradientDrawable(
             GradientDrawable.Orientation.TL_BR, LuxuryTheme.primaryStops(),
@@ -62,13 +61,13 @@ object Metallic {
             setStroke(1, LuxuryTheme.GOLD_SOFT)
         }
 
-    /** Dock melayang: rose pucat dengan garis tepi halus. */
+    /** Dock melayang: pasir pucat dengan garis tepi halus. */
     fun dock(cornerRadiusPx: Float, strokePx: Int): GradientDrawable =
         GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(
-                0xF7FFFDFC.toInt(), 0xF7F7E9E6.toInt(),
-                0xF7FBF2F0.toInt(), 0xF7F2DDD9.toInt(),
+                0xF7FFFDF8.toInt(), 0xF7F6EBD8.toInt(),
+                0xF7FAF1E0.toInt(), 0xF7EFE0C8.toInt(),
             ),
         ).apply {
             shape = GradientDrawable.RECTANGLE

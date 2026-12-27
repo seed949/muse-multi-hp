@@ -1,5 +1,6 @@
 package com.dorry.multimuse
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -373,6 +374,7 @@ class LockActivity : FragmentActivity() {
     /** Back HP di layar kunci = sembunyikan aplikasi (task ke background),
      *  BUKAN menutup layar kunci — kalau tidak, dashboard di belakangnya
      *  akan terlihat tanpa buka kunci. */
+    @SuppressLint("MissingSuperCall") // sengaja: super akan menutup layar kunci
     @Deprecated("Back di layar kunci sengaja tidak menutup activity.")
     override fun onBackPressed() {
         moveTaskToBack(true)

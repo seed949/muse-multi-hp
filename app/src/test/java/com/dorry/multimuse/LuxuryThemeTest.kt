@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** v0.17.3: palet mewah rose-gold — aksen emas tipis, teks tetap kontras. */
+/** v0.18.4: palet zamrud-pasir — aksen emas tipis, teks tetap kontras. */
 class LuxuryThemeTest {
     @Test fun goldAccentIsWarmAndOpaque() {
         val c = LuxuryTheme.GOLD
@@ -41,7 +41,7 @@ class LuxuryThemeTest {
         assertTrue(((calm shr 8) and 0xFF) > ((calm shr 16) and 0xFF)) // tetap hijau
         assertEquals(0xFF, (calm ushr 24) and 0xFF)
     }
-    @Test fun primaryStopsAreDeepRoseForWhiteText() {
+    @Test fun primaryStopsAreDeepEmeraldForWhiteText() {
         LuxuryTheme.primaryStops().forEach { c ->
             val lum = 0.299 * ((c shr 16) and 0xFF) + 0.587 * ((c shr 8) and 0xFF) + 0.114 * (c and 0xFF)
             assertTrue("tombol utama terlalu terang buat teks putih: $lum", lum < 150)

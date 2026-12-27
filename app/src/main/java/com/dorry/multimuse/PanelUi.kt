@@ -11,7 +11,7 @@ import android.widget.TextView
 
 /**
  * v0.16.3: gaya bersama dialog panel (tugas, RAM, update) supaya
- * selaras pink metalik dashboard, bukan putih polos bawaan.
+ * selaras dashboard (v0.18.4 zamrud-pasir), bukan putih polos bawaan.
  * Murni tampilan; tidak ada logika di sini.
  */
 object PanelUi {
@@ -20,12 +20,12 @@ object PanelUi {
         (v * activity.resources.displayMetrics.density).toInt()
 
     fun titleColor(dark: Boolean): Int =
-        if (dark) 0xFFF6EEF4.toInt() else 0xFF241722.toInt()
+        if (dark) 0xFFF2F7F0.toInt() else 0xFF14342A.toInt()
 
     fun mutedColor(dark: Boolean): Int =
-        if (dark) 0xFFB9A6B8.toInt() else 0xFF7A6472.toInt()
+        if (dark) 0xFFA9BFB2.toInt() else 0xFF5F7268.toInt()
 
-    /** Wadah dialog: latar pink metalik (atau gelap) + judul besar. */
+    /** Wadah dialog: latar pasir (atau zamrud malam) + judul besar. */
     fun container(activity: Activity, dark: Boolean, title: String): LinearLayout {
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -77,7 +77,7 @@ object PanelUi {
                 dark -> GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(activity, 22).toFloat()
-                    setColor(0xFF2E2438.toInt())
+                    setColor(0xFF17352C.toInt())
                     setStroke(1, 0x33FFFFFF)
                 }
                 else -> Metallic.card(dp(activity, 18).toFloat())
@@ -115,7 +115,7 @@ object PanelUi {
         })
     }
 
-    /** Tombol utama pink metalik selebar wadah. */
+    /** Tombol utama zamrud selebar wadah. */
     fun primaryButton(activity: Activity, label: String, onClick: () -> Unit): TextView =
         TextView(activity).apply {
             text = label

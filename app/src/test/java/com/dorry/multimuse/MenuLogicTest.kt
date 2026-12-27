@@ -48,4 +48,26 @@ class MenuLogicTest {
         assertEquals("", MenuLogic.taskStateLabel(0))
         assertEquals("2 menunggu", MenuLogic.taskStateLabel(2))
     }
+
+    @Test
+    fun foldersCoverEveryEntryWithDescriptions() {
+        // v0.18.4: folder buka-tutup tidak boleh menelan entri apa pun.
+        assertEquals(MenuLogic.groups, MenuLogic.folders.map { it.name })
+        MenuLogic.folders.forEach { folder ->
+            assertTrue(folder.icon.isNotEmpty())
+            assertTrue(folder.summary.isNotEmpty())
+            assertTrue(MenuLogic.entriesIn(folder.name).isNotEmpty())
+            assertEquals(folder, MenuLogic.folderOf(folder.name))
+        }
+        MenuLogic.entries.forEach { entry ->
+            assertTrue("keterangan kosong: ${entry.id}", entry.description.isNotEmpty())
+            assertTrue(entry.label.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun defaultOpenFolderFollowsWaitingApprovals() {
+        assertEquals(MenuLogic.GROUP_TAMPILAN, MenuLogic.defaultOpenGroup(0))
+        assertEquals(MenuLogic.GROUP_PANTAUAN, MenuLogic.defaultOpenGroup(2))
+    }
 }

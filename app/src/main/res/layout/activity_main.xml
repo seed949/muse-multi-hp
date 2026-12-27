@@ -6,7 +6,7 @@
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FFFFF1F6">
+    android:background="#FFFFF9F0">
 
     <ImageView
         android:id="@+id/wallpaper"
@@ -20,7 +20,7 @@
         android:id="@+id/wallpaper_scrim"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#E8FBF3EE"
+        android:background="#E8FAF3E4"
         android:visibility="gone" />
 
     <LinearLayout
@@ -49,7 +49,7 @@
             android:textSize="28sp"
             android:textStyle="bold"
             android:letterSpacing="-0.01"
-            android:textColor="#FF241722" />
+            android:textColor="#FF14342A" />
 
         <TextView
             android:id="@+id/subtitle"
@@ -59,7 +59,7 @@
             android:text="@string/dashboard_subtitle"
             android:textSize="13sp"
             android:lineSpacingMultiplier="1.15"
-            android:textColor="#FF7A6472" />
+            android:textColor="#FF5F7268" />
         </LinearLayout>
 
         <!-- Strip ringkasan kompak: label kecil + isi satu-dua baris. -->
@@ -85,7 +85,7 @@
                 android:textSize="11sp"
                 android:textStyle="bold"
                 android:letterSpacing="0.12"
-                android:textColor="#FFD81B60" />
+                android:textColor="#FF0E6B4F" />
 
             <TextView
                 android:id="@+id/summary_text"
@@ -95,7 +95,7 @@
                 android:layout_marginStart="10dp"
                 android:textSize="13sp"
                 android:lineSpacingMultiplier="1.15"
-                android:textColor="#FF241722" />
+                android:textColor="#FF14342A" />
         </LinearLayout>
 
         <EditText
@@ -172,7 +172,7 @@
             android:gravity="center"
             android:text="@string/empty_state"
             android:textSize="14sp"
-            android:textColor="#FF7A6472"
+            android:textColor="#FF5F7268"
             android:visibility="gone" />
 
         <androidx.recyclerview.widget.RecyclerView
@@ -224,7 +224,7 @@
             android:textSize="15sp"
             android:textStyle="bold"
             android:textAllCaps="false"
-            android:contentDescription="Menu alat" />
+            android:contentDescription="Menu folder alat" />
     </LinearLayout>
 
     <!-- Dock melayang: pindah slot cepat, selalu di atas daftar. -->

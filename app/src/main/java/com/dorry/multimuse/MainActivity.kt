@@ -1014,16 +1014,16 @@ class MainActivity : Activity() {
     /** Chip filter aktif diberi aksen, yang lain netral. */
     private fun refreshFilterChips() {
         val dark = DashboardPrefs.theme(this) == DashboardTheme.DARK
-        val card = if (dark) 0xFF241D2B.toInt() else 0xF7FFFFFF.toInt()
-        val title = if (dark) 0xFFF6EEF4.toInt() else 0xFF2B2326.toInt()
-        val accent = 0xFFA84A63.toInt()
+        val card = if (dark) 0xFF17352C.toInt() else 0xF7FFFFFF.toInt()
+        val title = if (dark) 0xFFF2F7F0.toInt() else 0xFF14342A.toInt()
+        val accent = 0xFF0E6B4F.toInt()
         fun chip(id: Int, active: Boolean) {
             findViewById<Button>(id).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(14).toFloat()
                     setColor(if (active) accent else card)
-                    setStroke(dp(1), 0x33B98A92)
+                    setStroke(dp(1), 0x33C9973F)
                 }
                 setTextColor(if (active) Color.WHITE else title)
             }
@@ -1037,7 +1037,7 @@ class MainActivity : Activity() {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(14).toFloat()
                     setColor(card)
-                    setStroke(dp(1), 0x33B98A92)
+                    setStroke(dp(1), 0x33C9973F)
                 }
                 setTextColor(title)
             }
@@ -1052,7 +1052,7 @@ class MainActivity : Activity() {
         dock.background = if (dark) GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(32).toFloat()
-            setColor(0xE62A2230.toInt())
+            setColor(0xE6123128.toInt())
             setStroke(dp(1), 0x33FFFFFF)
         } else Metallic.dock(dp(32).toFloat(), dp(1))
         // v0.15.1: ikon dock mengecil supaya semua muat selebar layar
@@ -1133,11 +1133,27 @@ class MainActivity : Activity() {
      * v0.17.2 (permintaan Seed): semua alat disatukan di satu tombol
      * Menu. Klik membuka panel berkelompok; tiap entri menjalankan
      * fungsi lama yang sama persis, hanya tempatnya pindah.
+     *
+     * v0.18.4 (permintaan Zeed): kelompok ditata jadi folder
+     * buka-tutup — kepala folder diketuk untuk membuka/menutup
+     * isinya, isi menjorok ke dalam seperti isi folder. Tidak ada
+     * entri yang dibuang; 13 entri yang sama tetap satu ketukan
+     * dari foldernya. Folder Pantauan terbuka duluan bila ada
+     * persetujuan menunggu.
      */
     private fun showToolsMenu() {
         val dark = DashboardPrefs.theme(this) == DashboardTheme.DARK
         val waiting = spaces.sumOf { ApprovalStore.readCards(this, it.slot).size }
         val root = PanelUi.container(this, dark, "Menu")
+        root.addView(PanelUi.note(
+            this, dark,
+            "Semua alat ada di foldernya. Ketuk folder untuk membuka isinya.",
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(2) }
+        })
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         lateinit var dialog: AlertDialog
 
@@ -1148,6 +1164,8 @@ class MainActivity : Activity() {
                 AutoBackupStore.folderUri(this) != null
             ) "Aktif" else "Mati"
             "task_panel" -> MenuLogic.taskStateLabel(waiting)
+            "auto_approve" ->
+                if (AutoApproveStore.state(this).masterOn) "Aktif" else "Mati"
             else -> ""
         }
 
@@ -1161,39 +1179,77 @@ class MainActivity : Activity() {
                 "download_dir" -> showDownloadDirDialog()
                 "best_quota" -> openBestQuota()
                 "task_panel" -> showTaskPanel()
+                // v0.18.4: dulu entri ini tidak punya aksi (kliknya
+                // mati). Pengaturan auto-approve tinggal di panel
+                // Tugas, jadi entri ini membukanya.
+                "auto_approve" -> showTaskPanel()
                 "ram" -> showRam()
                 "vpn" -> showVpnDialog()
                 "update" -> UpdateManager.check(this)
             }
         }
 
-        MenuLogic.groups.forEach { group ->
-            list.addView(TextView(this).apply {
-                text = group.uppercase()
-                textSize = 11f
-                letterSpacing = 0.12f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(PanelUi.mutedColor(dark))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { topMargin = dp(14); bottomMargin = dp(6) }
-            })
-            MenuLogic.entriesIn(group).forEach { entry ->
+        fun rippleOn(view: View) {
+            val ripple = android.util.TypedValue()
+            theme.resolveAttribute(
+                android.R.attr.selectableItemBackground, ripple, true,
+            )
+            view.foreground = ContextCompat.getDrawable(this, ripple.resourceId)
+        }
+
+        val openGroup = MenuLogic.defaultOpenGroup(waiting)
+        MenuLogic.folders.forEach { folder ->
+            val groupEntries = MenuLogic.entriesIn(folder.name)
+            // Isi folder: baris entri menjorok ke dalam.
+            val body = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), 0, 0, 0)
+                visibility = if (folder.name == openGroup) View.VISIBLE else View.GONE
+            }
+            groupEntries.forEach { entry ->
                 val row = PanelUi.card(this, dark)
                 row.layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                 ).apply { bottomMargin = dp(6) }
-                row.minimumHeight = dp(52)
+                row.minimumHeight = dp(56)
+                row.contentDescription = entry.label + ". " + entry.description
+                // Ikon entri di lingkaran lembut, sejajar semua baris.
                 row.addView(TextView(this).apply {
-                    text = entry.icon + "  " + entry.label
-                    textSize = 15f
-                    setTextColor(PanelUi.titleColor(dark))
+                    text = entry.icon
+                    textSize = 17f
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+                        marginEnd = dp(12)
+                    }
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(if (dark) 0xFF1D4236.toInt() else 0xFFF3E7D3.toInt())
+                        setStroke(dp(1), LuxuryTheme.GOLD_SOFT)
+                    }
+                })
+                val texts = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(
                         0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
                     )
+                }
+                texts.addView(TextView(this).apply {
+                    text = entry.label
+                    textSize = 15f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(PanelUi.titleColor(dark))
                 })
+                texts.addView(TextView(this).apply {
+                    text = entry.description
+                    textSize = 12f
+                    setTextColor(PanelUi.mutedColor(dark))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { topMargin = dp(2) }
+                })
+                row.addView(texts)
                 val state = TextView(this).apply {
                     textSize = 12f
                     setTypeface(null, Typeface.BOLD)
@@ -1205,9 +1261,9 @@ class MainActivity : Activity() {
                     state.visibility = if (value.isEmpty()) View.GONE else View.VISIBLE
                     val (bg, fg) = when {
                         entry.id == "task_panel" -> 0xFFFCE4EC.toInt() to 0xFFC2185B.toInt()
-                        value == "Aktif" -> 0xFFE2F2E4.toInt() to 0xFF2E7D32.toInt()
-                        dark -> 0xFF3A2F42.toInt() to 0xFFB9A6B8.toInt()
-                        else -> 0xFFF1E6EA.toInt() to 0xFF8A7A7E.toInt()
+                        value == "Aktif" -> 0xFFDFF2E4.toInt() to 0xFF1E6B45.toInt()
+                        dark -> 0xFF1D4236.toInt() to 0xFFA9BFB2.toInt()
+                        else -> 0xFFF3E7D3.toInt() to 0xFF6B5B3E.toInt()
                     }
                     state.background = GradientDrawable().apply {
                         shape = GradientDrawable.RECTANGLE
@@ -1218,12 +1274,7 @@ class MainActivity : Activity() {
                 }
                 paintState()
                 row.addView(state)
-                // Riak sentuh halus di seluruh baris.
-                val ripple = android.util.TypedValue()
-                theme.resolveAttribute(
-                    android.R.attr.selectableItemBackground, ripple, true,
-                )
-                row.foreground = getDrawable(ripple.resourceId)
+                rippleOn(row)
                 row.addView(TextView(this).apply {
                     text = "  ›"
                     textSize = 16f
@@ -1247,8 +1298,87 @@ class MainActivity : Activity() {
                         runEntry(entry.id)
                     }
                 }
-                list.addView(row)
+                body.addView(row)
             }
+
+            // Kepala folder: ikon, nama, keterangan, jumlah isi, chevron.
+            val header = PanelUi.card(this, dark)
+            header.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(12); bottomMargin = dp(6) }
+            header.minimumHeight = dp(60)
+            header.addView(TextView(this).apply {
+                text = folder.icon
+                textSize = 20f
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply {
+                    marginEnd = dp(12)
+                }
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(if (dark) 0xFF0E6B4F.toInt() else 0xFFDFF2E4.toInt())
+                    setStroke(dp(1), LuxuryTheme.GOLD_SOFT)
+                }
+            })
+            val headerTexts = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                )
+            }
+            headerTexts.addView(TextView(this).apply {
+                text = folder.name
+                textSize = 15f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(PanelUi.titleColor(dark))
+            })
+            headerTexts.addView(TextView(this).apply {
+                text = folder.summary
+                textSize = 12f
+                setTextColor(PanelUi.mutedColor(dark))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(2) }
+            })
+            header.addView(headerTexts)
+            header.addView(TextView(this).apply {
+                text = groupEntries.size.toString()
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setPadding(dp(9), dp(3), dp(9), dp(3))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(999).toFloat()
+                    setColor(if (dark) 0xFF1D4236.toInt() else 0xFFF3E7D3.toInt())
+                }
+                setTextColor(PanelUi.mutedColor(dark))
+            })
+            val chevron = TextView(this).apply {
+                textSize = 16f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(PanelUi.mutedColor(dark))
+                setPadding(dp(8), 0, 0, 0)
+            }
+            fun paintFolder() {
+                val open = body.visibility == View.VISIBLE
+                chevron.text = if (open) "▾" else "▸"
+                header.contentDescription =
+                    (if (open) "Tutup folder " else "Buka folder ") +
+                        folder.name + ", " + groupEntries.size + " alat"
+            }
+            paintFolder()
+            header.addView(chevron)
+            rippleOn(header)
+            header.setOnClickListener {
+                body.visibility =
+                    if (body.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                paintFolder()
+            }
+            list.addView(header)
+            list.addView(body)
         }
 
         val scroll = ScrollView(this).apply { addView(list) }
@@ -1263,7 +1393,7 @@ class MainActivity : Activity() {
     }
 
     private fun showThemeDialog() {
-        val labels = arrayOf("Pink (khas Seed)", "Gelap", "Terang", "Gambar sendiri…")
+        val labels = arrayOf("Zamrud-pasir (khas Seed)", "Gelap", "Terang", "Gambar sendiri…")
         val current = when (DashboardPrefs.theme(this)) {
             DashboardTheme.PINK -> 0
             DashboardTheme.DARK -> 1
@@ -1315,17 +1445,17 @@ class MainActivity : Activity() {
         // Ikon status/navigation bar gelap di tema terang, terang di gelap.
         SystemBars.paint(
             this,
-            if (dark) 0xFF17131C.toInt() else 0xFFFDF8F6.toInt(),
+            if (dark) 0xFF0C1F1A.toInt() else 0xFFFFF9F0.toInt(),
             lightIcons = !dark,
         )
         wallpaper.visibility = View.GONE
         scrim.visibility = View.GONE
         when (theme) {
             DashboardTheme.PINK -> root.background = Metallic.background()
-            DashboardTheme.LIGHT -> root.setBackgroundColor(0xFFF7F7F9.toInt())
+            DashboardTheme.LIGHT -> root.setBackgroundColor(0xFFFAF7F0.toInt())
             DashboardTheme.DARK -> root.background = Metallic.darkBackground()
             DashboardTheme.CUSTOM -> {
-                root.setBackgroundColor(0xFFFDF8F6.toInt())
+                root.setBackgroundColor(0xFFFFF9F0.toInt())
                 val uri = DashboardPrefs.wallpaperUri(this)
                 if (uri != null) {
                     try {
@@ -1343,9 +1473,9 @@ class MainActivity : Activity() {
                 }
             }
         }
-        val titleColor = if (dark) 0xFFF6EEF4.toInt() else 0xFF2B2326.toInt()
-        val mutedColor = if (dark) 0xFFB9A6B8.toInt() else 0xFF8A7A7E.toInt()
-        val cardColor = if (dark) 0xFF241D2B.toInt() else 0xFFFFFFFF.toInt()
+        val titleColor = if (dark) 0xFFF2F7F0.toInt() else 0xFF14342A.toInt()
+        val mutedColor = if (dark) 0xFFA9BFB2.toInt() else 0xFF5F7268.toInt()
+        val cardColor = if (dark) 0xFF17352C.toInt() else 0xFFFFFFFF.toInt()
         title.setTextColor(titleColor)
         subtitle.setTextColor(mutedColor)
         // v0.17.2: di tema gambar sendiri, kepala dashboard diberi
@@ -1371,7 +1501,7 @@ class MainActivity : Activity() {
             setColor(cardColor)
         } else Metallic.card(dp(20).toFloat())
         findViewById<TextView>(R.id.summary_title).setTextColor(
-            if (dark) 0xFFD9A0AE.toInt() else 0xFFA84A63.toInt(),
+            if (dark) 0xFF8FD0B4.toInt() else 0xFF0E6B4F.toInt(),
         )
         findViewById<EditText>(R.id.search_box).apply {
             background = if (dark) GradientDrawable().apply {
@@ -1403,7 +1533,7 @@ class MainActivity : Activity() {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(16).toFloat()
                 setColor(bg)
-                setStroke(dp(1), 0x33B98A92)
+                setStroke(dp(1), 0x33C9973F)
             }
             setTextColor(fg)
             elevation = dp(1).toFloat()

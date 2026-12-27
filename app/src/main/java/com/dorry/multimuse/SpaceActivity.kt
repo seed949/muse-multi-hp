@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
@@ -1429,7 +1430,10 @@ open class SpaceActivity : Activity() {
     }
 
     private fun applyImmersive(on: Boolean) {
-        try {
+        // WindowInsetsController baru ada di API 30; di API 28-29 panggilan
+        // itu melempar NoSuchMethodError (bukan Exception), jadi wajib
+        // dijaga versi dulu, bukan cuma try/catch.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val controller = window.insetsController ?: return
             if (on) {
                 controller.hide(WindowInsets.Type.systemBars())
@@ -1438,7 +1442,19 @@ open class SpaceActivity : Activity() {
             } else {
                 controller.show(WindowInsets.Type.systemBars())
             }
-        } catch (e: Exception) { /* HP lama: bilah atas tetap disembunyikan */ }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = if (on) {
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                    View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            } else {
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            }
+        }
     }
 
     /**
