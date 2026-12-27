@@ -205,4 +205,8 @@ object ThemeSync {
 
     fun palette(themeName: String?): AppPalette =
         AppThemeLogic.parseFile(themeName).second
+
+    /** v0.18.8: warnai chat mengikuti tema (bawaan mati). */
+    fun chatTint(themeName: String?): Boolean =
+        AppThemeLogic.parseFileFull(themeName).chatTint
 }

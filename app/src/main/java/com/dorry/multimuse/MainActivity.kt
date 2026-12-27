@@ -1563,6 +1563,72 @@ class MainActivity : Activity() {
             }
             list.addView(row)
         }
+        // v0.18.8: warnai chat mengikuti tema (bawaan mati).
+        list.addView(TextView(this).apply {
+            text = "Warna chat"
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(PanelUi.titleColor(this@MainActivity, dark))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(6); bottomMargin = dp(8) }
+        })
+        var chatTintOn = DashboardPrefs.chatTint(this)
+        val tintRow = PanelUi.card(this, dark)
+        tintRow.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { bottomMargin = dp(6) }
+        val tintLabel = TextView(this).apply {
+            textSize = 14f
+            setTextColor(PanelUi.titleColor(this@MainActivity, dark))
+        }
+        fun paintTintLabel() {
+            tintLabel.text = (if (chatTintOn) "●  " else "○  ") +
+                "Warnai chat mengikuti tema" +
+                if (chatTintOn) " (menyala)" else " (mati)"
+            tintLabel.setTypeface(
+                null, if (chatTintOn) Typeface.BOLD else Typeface.NORMAL,
+            )
+            tintRow.contentDescription =
+                "Warnai chat mengikuti tema, " +
+                    if (chatTintOn) "menyala" else "mati"
+        }
+        paintTintLabel()
+        tintRow.addView(tintLabel)
+        tintRow.setOnClickListener {
+            chatTintOn = !chatTintOn
+            DashboardPrefs.setChatTint(this, chatTintOn)
+            // Tulis file bersama sekarang: slot/diskusi yang hidup
+            // menerapkan atau mencabut lapisan saat kembali ke depan.
+            applyTheme()
+            paintTintLabel()
+            Toast.makeText(
+                this,
+                if (chatTintOn) {
+                    "Chat akan diwarnai mengikuti tema"
+                } else {
+                    "Warna chat dimatikan, tampilan asli Muse kembali"
+                },
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+        list.addView(tintRow)
+        list.addView(PanelUi.note(
+            this, dark,
+            "Lapisan warna di atas halaman Muse di slot dan ruang " +
+                "diskusi Muse: latar, gelembung pesan, dan aksen " +
+                "mengikuti tema terpilih. Ini bukan tema resmi Muse; " +
+                "bila Muse mengubah tampilannya, warnanya bisa " +
+                "berubah atau berhenti berlaku. Matikan untuk kembali " +
+                "ke tampilan asli Muse.",
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(6) }
+        })
         // Pilihan lama: terang/gelap/gambar sendiri untuk tema ini.
         list.addView(TextView(this).apply {
             text = "Terang / gelap untuk tema " + currentPalette.label
@@ -1637,7 +1703,12 @@ class MainActivity : Activity() {
         val v = DashboardPrefs.variant(this)
         val dark = v.dark
         // Fitur 7: proses slot membaca tema dari file bersama.
-        ThemeFile.write(this, AppThemeLogic.fileContent(theme, palette))
+        ThemeFile.write(
+            this,
+            AppThemeLogic.fileContent(
+                theme, palette, DashboardPrefs.chatTint(this),
+            ),
+        )
         val root = findViewById<FrameLayout>(R.id.root)
         val wallpaper = findViewById<ImageView>(R.id.wallpaper)
         val scrim = findViewById<View>(R.id.wallpaper_scrim)

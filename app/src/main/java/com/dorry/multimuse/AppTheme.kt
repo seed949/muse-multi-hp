@@ -112,15 +112,36 @@ object AppThemeLogic {
     fun variant(mode: DashboardTheme, palette: AppPalette): ThemeVariant =
         palette.variant(effectiveDark(mode, palette))
 
-    /** Isi file tema bersama untuk proses slot: "gelap/terang|id_tema".
-     *  Format lama ("dark"/"pink"/...) tetap terbaca. */
-    fun fileContent(mode: DashboardTheme, palette: AppPalette): String =
-        (if (effectiveDark(mode, palette)) "dark" else "light") + "|" + palette.id
+    /** Isi file tema bersama untuk proses slot:
+     *  "gelap/terang|id_tema|chat1/chat0" (v0.18.8: warnai chat).
+     *  Format lama ("dark"/"pink"/"dark|id_tema") tetap terbaca,
+     *  warnai chat dianggap mati. */
+    fun fileContent(
+        mode: DashboardTheme,
+        palette: AppPalette,
+        chatTint: Boolean = false,
+    ): String =
+        (if (effectiveDark(mode, palette)) "dark" else "light") + "|" +
+            palette.id + "|" + if (chatTint) "chat1" else "chat0"
+
+    data class FileState(
+        val dark: Boolean,
+        val palette: AppPalette,
+        val chatTint: Boolean,
+    )
+
+    fun parseFileFull(raw: String?): FileState {
+        val parts = raw?.trim()?.lowercase()?.split("|")
+            ?: return FileState(false, AppPalette.DEFAULT, false)
+        return FileState(
+            dark = parts.firstOrNull() == "dark",
+            palette = AppPalette.parse(parts.getOrNull(1)),
+            chatTint = parts.getOrNull(2) == "chat1",
+        )
+    }
 
     fun parseFile(raw: String?): Pair<Boolean, AppPalette> {
-        val parts = raw?.trim()?.lowercase()?.split("|") ?: return false to AppPalette.DEFAULT
-        val dark = parts.firstOrNull() == "dark"
-        val palette = AppPalette.parse(parts.getOrNull(1))
-        return dark to palette
+        val s = parseFileFull(raw)
+        return s.dark to s.palette
     }
 }

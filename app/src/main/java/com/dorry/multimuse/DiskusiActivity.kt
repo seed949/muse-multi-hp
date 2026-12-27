@@ -315,6 +315,7 @@ open class DiskusiActivity : Activity() {
         // Nama panel bisa berubah dari instance lain selagi instance ini
         // di latar — baca segar setiap kali kembali ke depan.
         if (::tabButtons.isInitialized) applyDiskusiTheme()
+        panelWebView?.let { applyChatTint(it) }
     }
 
     override fun onPause() {
@@ -365,6 +366,10 @@ open class DiskusiActivity : Activity() {
         wv.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
                 progressBar.visibility = View.GONE
+                // v0.18.8: lapisan warna chat mengikuti tema (bila
+                // menyala; skripnya sendiri hanya jalan di muse.ai,
+                // panel Claude/Discord tidak disentuh).
+                applyChatTint(view)
             }
 
             override fun onRenderProcessGone(
@@ -413,6 +418,24 @@ open class DiskusiActivity : Activity() {
                 }
             }
             button.setTextColor(if (selected) v.onPrimary else v.text)
+        }
+    }
+
+    /**
+     * v0.18.8: warnai chat mengikuti tema di panel Muse. Mati =
+     * lapisan dicabut tanpa muat ulang. Ganti tema di dashboard lalu
+     * kembali ke ruangan ini langsung mengubah warna chat.
+     */
+    private fun applyChatTint(wv: WebView) {
+        try {
+            val raw = ThemeFile.read(this)
+            if (ThemeSync.chatTint(raw)) {
+                wv.evaluateJavascript(ChatTint.applyScript(currentVariant()), null)
+            } else {
+                wv.evaluateJavascript(ChatTint.removeScript(), null)
+            }
+        } catch (e: Exception) {
+            // Lapisan warna gagal tidak boleh mengganggu ruangan.
         }
     }
 

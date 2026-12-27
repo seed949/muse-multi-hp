@@ -59,6 +59,7 @@ object DashboardPrefs {
     private const val KEY_THEME = "theme"
     private const val KEY_WALLPAPER = "wallpaper_uri"
     private const val KEY_PALETTE = "app_palette"
+    private const val KEY_CHAT_TINT = "chat_tint"
 
     fun theme(context: Context): DashboardTheme =
         DashboardLogic.parseTheme(
@@ -96,6 +97,16 @@ object DashboardPrefs {
     /** Varian warna yang sedang tampil. */
     fun variant(context: Context): ThemeVariant =
         AppThemeLogic.variant(theme(context), palette(context))
+
+    /** v0.18.8: warnai chat mengikuti tema. Bawaan MATI. */
+    fun chatTint(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_CHAT_TINT, false)
+
+    fun setChatTint(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_CHAT_TINT, on).apply()
+    }
 
     fun wallpaperUri(context: Context): Uri? =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

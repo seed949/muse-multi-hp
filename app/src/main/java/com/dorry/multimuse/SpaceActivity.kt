@@ -590,6 +590,8 @@ open class SpaceActivity : Activity() {
                 // supaya lampiran yang diunduh tetap bisa dibaca walau
                 // halaman mencabut blob URL-nya segera setelah klik.
                 view.evaluateJavascript(DownloadJs.hookScript(), null)
+                // v0.18.8: lapisan warna chat mengikuti tema (bila menyala).
+                applyChatTint(view)
                 // v0.17: kuota disegarkan setelah halaman tenang
                 // (3 detik), bukan di tengah pemuatan — anti-lag.
                 if (isMusePage()) {
@@ -994,6 +996,29 @@ open class SpaceActivity : Activity() {
             }
         } catch (e: Exception) {
             // WebView lama — halaman tetap seperti biasa.
+        }
+        applyChatTint(wv)
+    }
+
+    /**
+     * v0.18.8: warnai chat mengikuti tema (pilihan di Menu → folder
+     * Tampilan & keamanan → Tema aplikasi, bawaan mati). Menyala:
+     * lapisan warna dipasang/diganti di halaman muse.ai. Mati:
+     * lapisan dicabut, tampilan asli Muse kembali tanpa muat ulang.
+     * Dipanggil saat halaman selesai dimuat dan saat slot kembali
+     * ke depan, jadi ganti tema langsung mengubah warna chat.
+     */
+    private fun applyChatTint(wv: WebView) {
+        try {
+            val raw = ThemeFile.read(this)
+            if (ThemeSync.chatTint(raw)) {
+                val v = ThemeSync.palette(raw).variant(ThemeSync.isDark(raw))
+                wv.evaluateJavascript(ChatTint.applyScript(v), null)
+            } else {
+                wv.evaluateJavascript(ChatTint.removeScript(), null)
+            }
+        } catch (e: Exception) {
+            // Lapisan warna gagal tidak boleh mengganggu slot.
         }
     }
 
