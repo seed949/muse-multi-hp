@@ -222,6 +222,25 @@ object SlotStateStore {
     fun readQuota(context: Context, slot: Int): com.dorry.multimuse.QuotaInfo? =
         com.dorry.multimuse.QuotaLogic.deserialize(SharedFiles.read(context, "quota_$slot.txt"))
 
+    /** v0.18.6: alasan bacaan kuota terakhir gagal (waktu|alasan). */
+    fun writeQuotaFailure(context: Context, slot: Int, reason: String) {
+        SharedFiles.write(
+            context, "quota_fail_$slot.txt",
+            "${System.currentTimeMillis()}|${reason.replace("|", " ")}",
+        )
+    }
+
+    fun readQuotaFailure(context: Context, slot: Int): Pair<Long, String>? {
+        val raw = SharedFiles.read(context, "quota_fail_$slot.txt")?.trim()
+            ?: return null
+        val at = raw.substringBefore('|').toLongOrNull() ?: return null
+        val reason = raw.substringAfter('|', "").trim()
+        return if (reason.isEmpty()) null else at to reason
+    }
+
+    fun clearQuotaFailure(context: Context, slot: Int) =
+        SharedFiles.delete(context, "quota_fail_$slot.txt")
+
     /** v0.18.5: hapus kuota berjalan saja (riwayat dipertahankan) —
      *  dipakai saat sesi keluar/reset supaya % akun lama tidak tampil. */
     fun clearQuotaCurrent(context: Context, slot: Int) =
@@ -245,6 +264,7 @@ object SlotStateStore {
 
     fun clear(context: Context, slot: Int) {
         SharedFiles.delete(context, "quota_$slot.txt")
+        SharedFiles.delete(context, "quota_fail_$slot.txt")
         SharedFiles.delete(context, "tasks_$slot.txt")
         SharedFiles.delete(context, "unread_$slot.txt")
         QuotaHistoryStore.clear(context, slot)

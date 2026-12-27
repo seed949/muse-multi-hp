@@ -31,13 +31,80 @@ class V016LogicTest {
             88,
             QuotaLogic.parse("12% of your weekly limit used")?.percentLeft,
         )
-        assertEquals(100, QuotaLogic.parse("0% used")?.percentLeft)
-        assertEquals(0, QuotaLogic.parse("100% used")?.percentLeft)
+        assertEquals(100, QuotaLogic.parse("Usage weekly limit 0% used")?.percentLeft)
+        assertEquals(0, QuotaLogic.parse("Usage weekly limit 100% used")?.percentLeft)
     }
 
     @Test fun quotaPercentUsedIndonesian() {
         assertEquals(60, QuotaLogic.parse("40% terpakai minggu ini")?.percentLeft)
-        assertEquals(75, QuotaLogic.parse("25% dipakai")?.percentLeft)
+        // v0.18.6: tanpa jangkar Usage tidak diambil.
+        assertNull(QuotaLogic.parse("25% dipakai"))
+    }
+
+    @Test fun quotaIgnoresPercentInConversation() {
+        // Persen di isi percakapan bukan kuota.
+        assertNull(QuotaLogic.parse("Kemajuan proyek sisa 50% lagi, semangat"))
+        assertNull(QuotaLogic.parse("Dia bilang 72% left katanya"))
+        assertNull(QuotaLogic.parse("30% used untuk baterai cadangan"))
+        // Panel Usage di teks yang sama tetap yang diambil.
+        val q = QuotaLogic.parse(
+            "Chat: sisa 50% lagi\nUsage\nWeekly limit 20% used\n" +
+                "Weekly limit resets on Oct 5",
+        )
+        assertEquals(80, q?.percentLeft)
+    }
+
+    @Test fun quotaDecimalKeptWhole() {
+        val q = QuotaLogic.parse("Usage\nWeekly limit 5.5% used")
+        assertEquals(94.5, q!!.weeklyPercentLeft!!, 0.001)
+        assertTrue(QuotaLogic.label(q).contains("94,5%"))
+        val q2 = QuotaLogic.parse("Kuota mingguan tersisa 72,5%")
+        assertEquals(72.5, q2!!.weeklyPercentLeft!!, 0.001)
+    }
+
+    @Test fun quotaSessionAndWeeklySeparated() {
+        val q = QuotaLogic.parse(
+            "Usage\nSession limit 40% used\nWeekly limit 10% used\n" +
+                "Weekly limit resets on Oct 5",
+        )
+        assertEquals(90, q?.percentLeft)
+        assertEquals(60.0, q!!.sessionPercentLeft!!, 0.001)
+        assertTrue(QuotaLogic.label(q).contains("sesi sisa 60%"))
+    }
+
+    @Test fun quotaFailureReasonHonest() {
+        assertTrue(
+            QuotaLogic.failureReason("Halo dunia")
+                .contains("panel Usage tidak terlihat"),
+        )
+        assertTrue(
+            QuotaLogic.failureReason("Usage weekly limit")
+                .contains("persennya tidak terbaca"),
+        )
+        assertTrue(
+            QuotaLogic.failureReason("")
+                .contains("belum termuat"),
+        )
+    }
+
+    @Test fun quotaResetConvertedToWib() {
+        assertEquals(
+            "resets on Oct 5 at 07:00 WIB",
+            QuotaLogic.toWib("resets on Oct 5 at 00:00 UTC"),
+        )
+        // Tanpa zona: apa adanya.
+        assertEquals(
+            "resets on Oct 5",
+            QuotaLogic.toWib("resets on Oct 5"),
+        )
+    }
+
+    @Test fun quotaSerializeRoundTripAndLegacy() {
+        val q = QuotaInfo(90, "resets Oct 5", 123L, 90.0, 60.0, "resets 12:00 WIB")
+        assertEquals(q, QuotaLogic.deserialize(QuotaLogic.serialize(q)))
+        val legacy = QuotaLogic.deserialize("72|Resets Dec 22|999")
+        assertEquals(72, legacy?.percentLeft)
+        assertNull(legacy?.weeklyPercentLeft)
     }
 
     @Test fun quotaPercentWithoutContextIsNull() {

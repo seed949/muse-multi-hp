@@ -130,16 +130,27 @@ class AutoApproveLogicTest {
     }
 
     @Test
-    fun trustedWorkActionExactHeadlineOnly() {
+    fun trustedWorkActionStableKeyMatchesNextCard() {
+        // v0.18.6: kunci stabil jenis aksi + situs, bukan kalimat utuh,
+        // jadi kartu berikutnya dengan judul file berbeda tetap cocok.
         val card = AutoApproveLogic.classify(
             "Allow Muse to upload a file to drive.google.com? Allow once Deny",
         )!!
+        assertEquals("work:upload:drive.google.com", card.key)
         val rule = TrustRule(1, card.kind, card.key, card.label, true, 1000L)
         assertTrue(AutoApproveLogic.shouldAutoApprove(card, 1, listOf(rule), on, 5_000L))
         val other = AutoApproveLogic.classify(
             "Allow Muse to upload a photo to drive.google.com? Allow once Deny",
         )!!
-        assertFalse(AutoApproveLogic.shouldAutoApprove(other, 1, listOf(rule), on, 5_000L))
+        assertTrue(AutoApproveLogic.shouldAutoApprove(other, 1, listOf(rule), on, 5_000L))
+        // Jenis aksi berbeda di situs sama tidak ikut dipercaya.
+        val comment = AutoApproveLogic.classify(
+            "Allow Muse to comment on drive.google.com? Allow once Deny",
+        )!!
+        assertFalse(AutoApproveLogic.shouldAutoApprove(comment, 1, listOf(rule), on, 5_000L))
+        // Aturan lama berkunci kalimat utuh tetap cocok.
+        val legacy = TrustRule(1, card.kind, card.legacyKey, card.label, true, 1000L)
+        assertTrue(AutoApproveLogic.shouldAutoApprove(card, 1, listOf(legacy), on, 5_000L))
     }
 
     @Test
@@ -164,12 +175,77 @@ class AutoApproveLogicTest {
 
     @Test
     fun otherWriteActionsStillManual() {
-        // Di luar upload/komen/login/posting akun boleh: tetap manual.
-        assertNull(AutoApproveLogic.classify("Allow Muse to create a branch on GitHub? Allow once Deny"))
+        // Kirim/bagikan/gabung tetap manual apa pun akunnya.
         assertNull(AutoApproveLogic.classify("Allow Muse to merge the pull request on github.com? Allow once Deny"))
         assertNull(AutoApproveLogic.classify("Allow Muse to send a message to the group? Allow once Deny"))
-        assertNull(AutoApproveLogic.classify("Izinkan Muse mengubah izin akses folder? Izinkan sekali Tolak"))
         assertNull(AutoApproveLogic.classify("Allow Muse to share this document? Allow once Deny"))
+        // Tanpa akun boleh, aksi umum menunggu aturan percaya.
+        assertFalse(auto("Izinkan Muse mengubah izin akses folder? Izinkan sekali Tolak"))
+    }
+
+    @Test
+    fun genericVerbsNoLongerBlockAllowedAccounts() {
+        // v0.18.6: kata kerja umum tidak lagi menggugurkan kartu akun
+        // boleh yang jelas (penyebab auto-approve terasa mati).
+        assertTrue(auto("Allow Muse to create a branch on GitHub? Allow once Deny"))
+        assertTrue(auto("Allow Muse to edit the file on github.com? Allow once Deny"))
+        assertTrue(auto("Allow Muse to push and commit to github.com? Allow once Deny"))
+        assertTrue(auto("Izinkan Muse membuat dan mengunggah video Low Budget ke youtube.com? Izinkan sekali Tolak"))
+        assertTrue(auto("Allow Muse to save and upload the draft for Multy 01? Allow once Deny"))
+        assertTrue(auto("Allow Muse to download and re-upload to tiktok.com as @seed10270? Allow once Deny"))
+        // Garis merah tetap menang atas kata umum.
+        assertNull(AutoApproveLogic.classify("Allow Muse to create a payment on github.com? Allow once Deny"))
+        assertNull(AutoApproveLogic.classify("Allow Muse to edit and delete the repo on github.com? Allow once Deny"))
+        assertNull(AutoApproveLogic.classify("Allow Muse to create a post on facebook.com? Allow once Deny"))
+        assertNull(AutoApproveLogic.classify("Allow Muse to save the email draft in Gmail? Allow once Deny"))
+    }
+
+    @Test
+    fun slotContextRecognizesAllowedAccount() {
+        // Kartu tidak menyebut akun, tapi slotnya slot akun boleh.
+        val card = AutoApproveLogic.classify(
+            "Allow Muse to upload a video? Allow once Deny",
+            slotContext = "Low Budget kerja",
+        )
+        assertTrue(card!!.builtin)
+        assertTrue(
+            AutoApproveLogic.shouldAutoApprove(card, 1, emptyList(), on, 5_000L),
+        )
+        // Slot pengecualian memblokir kartu generik.
+        assertNull(
+            AutoApproveLogic.classify(
+                "Allow Muse to upload a video? Allow once Deny",
+                slotContext = "Facebook utama",
+            ),
+        )
+    }
+
+    @Test
+    fun evaluateExplainsWhyNotAuto() {
+        val money = AutoApproveLogic.evaluate(
+            "Allow Muse to pay Rp50.000? Allow once Deny",
+        )
+        assertNull(money.card)
+        assertFalse(money.canTrust)
+        assertTrue(money.reason.contains("uang"))
+        val unknown = AutoApproveLogic.evaluate(
+            "Allow Muse to open contoh.com? Allow once Deny",
+            slot = 1, state = on,
+        )
+        assertTrue(unknown.canTrust)
+        assertFalse(unknown.willAutoApprove)
+        assertTrue(unknown.reason.contains("belum kamu percayai"))
+        val off = AutoApproveLogic.evaluate(
+            "Allow Muse to open github.com? Allow once Deny",
+            slot = 1, state = AutoApproveState(masterOn = false),
+        )
+        assertTrue(off.reason.contains("MATI"))
+        val ok = AutoApproveLogic.evaluate(
+            "Allow Muse to create a branch on GitHub? Allow once Deny",
+            slot = 1, state = on,
+        )
+        assertTrue(ok.willAutoApprove)
+        assertTrue(ok.reason.contains("Akun boleh"))
     }
 
     // ---- Tombol sekali ----

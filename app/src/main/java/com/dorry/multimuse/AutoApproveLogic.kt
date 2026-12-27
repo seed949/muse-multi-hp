@@ -35,9 +35,24 @@ enum class AutoCardKind { SITE, READ_ACTION, WORK_ACTION }
  */
 data class ClassifiedCard(
     val kind: AutoCardKind,
+    /** Kunci stabil v0.18.6: jenis aksi + situs/akun, bukan kalimat utuh. */
     val key: String,
     val label: String,
     val builtin: Boolean = false,
+    /** Kunci lama (kalimat utuh) agar aturan percaya lama tetap cocok. */
+    val legacyKey: String = "",
+)
+
+/**
+ * Keputusan + alasan jujur untuk panel Tugas (v0.18.6): setiap kartu
+ * menunggu menjelaskan kenapa tidak diauto-approve, tidak diam lagi.
+ * [canTrust] = tombol "Percaya ini" layak ditawarkan.
+ */
+data class AutoDecision(
+    val card: ClassifiedCard?,
+    val reason: String,
+    val canTrust: Boolean,
+    val willAutoApprove: Boolean,
 )
 
 /** Aturan percaya buatan Seed, terikat satu slot. */
@@ -117,18 +132,26 @@ object AutoApproveLogic {
         "like", "suka",
     )
 
-    // Aksi tulis lain di luar daftar Seed: tetap manual.
-    private val OTHER_WRITE = listOf(
+    // Aksi tulis yang tetap manual apa pun akunnya (kirim ke orang,
+    // gabung, pasang, beri izin, pindah/ganti nama).
+    private val HARD_WRITE = listOf(
         "send", "sending", "kirim", "mengirim", "message", "messaging",
         "pesan", "share", "sharing", "bagikan", "berbagi",
-        "invite", "undang", "merge", "push", "commit",
-        "write", "tulis", "menulis", "edit", "update", "create",
-        "buat", "membuat", "add", "tambah", "menambah", "change",
-        "ubah", "mengubah", "modify", "install", "pasang",
-        "download", "unduh", "run", "execute", "command",
-        "jalankan", "perintah", "follow", "ikuti", "grant",
-        "permission", "permissions", "izin", "remove", "move",
-        "rename", "ganti nama", "save", "simpan",
+        "invite", "undang", "merge", "install", "pasang",
+        "follow", "ikuti", "grant", "remove", "move",
+        "rename", "ganti nama",
+    )
+
+    // Kata kerja umum v0.18.6: TIDAK lagi memblokir mutlak. Dulu kata
+    // seperti create/edit/update/save/download membuat kartu akun
+    // boleh yang jelas (mis. buat/edit/push di GitHub, simpan draf
+    // upload) gugur diam-diam. Sekarang kata ini hanya jadi jenis
+    // aksi; garis merah uang/rugi/pengecualian tetap di atasnya.
+    private val SOFT_VERBS = listOf(
+        "create", "buat", "membuat", "edit", "update", "add", "tambah",
+        "menambah", "change", "ubah", "mengubah", "modify", "save",
+        "simpan", "download", "unduh", "write", "tulis", "menulis",
+        "push", "commit",
     )
 
     private val SITE_VERBS = listOf(
@@ -162,11 +185,35 @@ object AutoApproveLogic {
                 .containsMatchIn(text)
         }
 
-    private fun isAllowedAccount(norm: String, domains: List<String>): Boolean =
-        containsWord(norm, ALLOWED_MARKERS) ||
-            domains.any { d ->
-                ALLOWED_DOMAINS.any { d == it || d.endsWith(".$it") }
-            }
+    /** Penanda akun boleh yang ditemukan di teks, ternormalisasi. */
+    private fun allowedMarker(norm: String): String? = when {
+        containsWord(norm, listOf("low budget")) -> "low-budget"
+        containsWord(norm, listOf("multy 01")) -> "multy-01"
+        containsWord(norm, listOf("seed10270")) -> "seed10270"
+        containsWord(norm, listOf("jeruk.peres44", "jeruk peres44")) ->
+            "jeruk.peres44"
+        containsWord(norm, listOf("zoyalink")) -> "zoyalink"
+        containsWord(norm, listOf("agensi")) -> "agensi"
+        containsWord(norm, listOf("github")) -> "github"
+        else -> null
+    }
+
+    private fun allowedDomain(domains: List<String>): String? =
+        domains.firstOrNull { d ->
+            ALLOWED_DOMAINS.any { d == it || d.endsWith(".$it") }
+        }?.let { d -> ALLOWED_DOMAINS.first { d == it || d.endsWith(".$it") } }
+
+    /**
+     * Akun boleh dinilai dari teks kartu DAN konteks slot aktif
+     * (nama + label slot, v0.18.6): kartu yang tidak menyebut akun
+     * secara harfiah tetap dikenali bila slotnya memang slot akun
+     * boleh Zeed. Konteks pengecualian (Facebook/Gmail/dll) di nama
+     * slot juga ikut memblokir.
+     */
+    private fun accountOf(
+        norm: String, contextNorm: String, domains: List<String>,
+    ): String? = allowedMarker(norm) ?: allowedDomain(domains)
+        ?: allowedMarker(contextNorm)
 
     private fun actionKey(norm: String): String = norm
         .removePrefix("allow ").removePrefix("izinkan ")
@@ -175,55 +222,156 @@ object AutoApproveLogic {
         .removePrefix("untuk ")
         .trim()
 
+    /** Jenis aksi stabil dari kata kerja pertama yang dikenal. */
+    private fun verbCategory(norm: String): String? {
+        val groups = listOf(
+            "upload" to listOf("upload", "uploading", "unggah", "mengunggah"),
+            "post" to listOf("post", "posting", "publish", "publishing",
+                "terbitkan", "publikasi"),
+            "comment" to listOf("comment", "commenting", "komen",
+                "komentar", "reply", "balas", "membalas"),
+            "login" to listOf("login", "log in", "sign in", "masuk akun"),
+            "like" to listOf("like", "suka"),
+            "create" to listOf("create", "buat", "membuat"),
+            "edit" to listOf("edit", "update", "change", "ubah",
+                "mengubah", "modify"),
+            "add" to listOf("add", "tambah", "menambah"),
+            "save" to listOf("save", "simpan"),
+            "download" to listOf("download", "unduh"),
+            "write" to listOf("write", "tulis", "menulis"),
+            "push" to listOf("push", "commit"),
+            "open" to SITE_VERBS,
+            "read" to READ_VERBS,
+        )
+        return groups.firstOrNull { containsWord(norm, it.second) }?.first
+    }
+
+    private fun stableKey(
+        kind: AutoCardKind, verb: String, account: String?,
+        domains: List<String>,
+    ): String {
+        val where = account ?: domains.firstOrNull()?.removePrefix("www.")
+            ?: "tanpa-situs"
+        val prefix = when (kind) {
+            AutoCardKind.SITE -> "site"
+            AutoCardKind.WORK_ACTION -> "work"
+            AutoCardKind.READ_ACTION -> "read"
+        }
+        return "$prefix:$verb:$where"
+    }
+
     /**
-     * Saring ringkasan kartu. Null = tidak boleh otomatis (uang, rugi,
-     * akun pengecualian, aksi tulis lain, tidak dikenal, ambigu) —
-     * kartu menunggu Seed. Bukan null tapi bukan builtin = situs/aksi
-     * baru, menunggu aturan percaya Seed.
+     * Saring + jelaskan (v0.18.6). [slotContext] = nama + label slot
+     * aktif. Garis merah tidak berubah: uang, rugi, akun pengecualian
+     * tidak pernah otomatis dan tidak ditawari aturan percaya.
      */
-    fun classify(summary: String?): ClassifiedCard? {
-        if (summary.isNullOrBlank()) return null
+    fun evaluate(
+        summary: String?,
+        slotContext: String? = null,
+        slot: Int = 1,
+        rules: List<TrustRule> = emptyList(),
+        state: AutoApproveState = AutoApproveState(masterOn = true),
+        nowMs: Long = 0L,
+    ): AutoDecision {
+        fun blocked(reason: String) = AutoDecision(null, reason, false, false)
+        if (summary.isNullOrBlank()) {
+            return blocked("Tidak otomatis: teks kartu kosong/tidak terbaca.")
+        }
         val head = headline(summary)
         val norm = normalize(head)
-        if (norm.length < 8) return null
-        // Blokir keras dulu, sebelum akun boleh apa pun.
+        val contextNorm = normalize(slotContext.orEmpty())
+        if (norm.length < 8) {
+            return blocked("Tidak otomatis: teks kartu terlalu pendek, jenisnya tidak pasti.")
+        }
         if (containsWord(norm, MONEY) || MONEY_AMOUNT.containsMatchIn(norm)) {
-            return null
+            return blocked(
+                "Tidak otomatis: ada unsur uang/pembayaran — garis merah, " +
+                    "selalu kamu putuskan manual.",
+            )
         }
-        if (containsWord(norm, LOSS)) return null
-        if (containsWord(norm, EXCEPTION)) return null
-        if (containsWord(norm, OTHER_WRITE)) return null
-
+        if (containsWord(norm, LOSS)) {
+            return blocked(
+                "Tidak otomatis: ada unsur rugi/kehilangan (hapus, kata " +
+                    "sandi/OTP, pencairan, identitas) — garis merah.",
+            )
+        }
+        if (containsWord(norm, EXCEPTION) ||
+            (contextNorm.isNotEmpty() && containsWord(contextNorm, EXCEPTION) &&
+                allowedMarker(norm) == null)
+        ) {
+            return blocked(
+                "Tidak otomatis: akun pengecualian (Gmail, Shopee utama, " +
+                    "Facebook/Meta, pencairan) tetap minta izinmu.",
+            )
+        }
+        if (containsWord(norm, HARD_WRITE)) {
+            return blocked(
+                "Tidak otomatis: jenis aksinya di luar sepele (kirim/" +
+                    "bagikan/gabung/pasang/beri izin) — tetap manual.",
+            )
+        }
         val domains = DOMAIN.findAll(norm).map { it.value }.distinct().toList()
-        val builtin = isAllowedAccount(norm, domains)
-
-        if (containsWord(norm, WORK_VERBS)) {
-            val key = actionKey(norm)
-            if (key.length < 8) return null
-            return ClassifiedCard(
-                AutoCardKind.WORK_ACTION, key, head.take(80), builtin,
+        val account = accountOf(norm, contextNorm, domains)
+        val builtin = account != null
+        val verb = verbCategory(norm)
+        val card: ClassifiedCard = when {
+            verb != null && verb != "open" && verb != "read" -> ClassifiedCard(
+                AutoCardKind.WORK_ACTION,
+                stableKey(AutoCardKind.WORK_ACTION, verb, account, domains),
+                head.take(80), builtin, actionKey(norm),
             )
-        }
-        if (containsWord(norm, SITE_VERBS)) {
-            if (domains.size != 1) return null
-            if (norm.contains(" and ") || norm.contains(" dan ") ||
-                norm.contains(";")
-            ) {
-                return null
+            verb == "open" || containsWord(norm, SITE_VERBS) -> {
+                if (domains.size != 1 || norm.contains(" and ") ||
+                    norm.contains(" dan ") || norm.contains(";")
+                ) {
+                    return blocked(
+                        "Tidak otomatis: situs tujuannya tidak tunggal/" +
+                            "tidak pasti.",
+                    )
+                }
+                val domain = domains[0].removePrefix("www.")
+                if (!domain.contains('.')) {
+                    return blocked("Tidak otomatis: domain tujuan tidak pasti.")
+                }
+                ClassifiedCard(AutoCardKind.SITE, domain, domain, builtin)
             }
-            val domain = domains[0].removePrefix("www.")
-            if (!domain.contains('.')) return null
-            return ClassifiedCard(AutoCardKind.SITE, domain, domain, builtin)
-        }
-        if (containsWord(norm, READ_VERBS)) {
-            val key = actionKey(norm)
-            if (key.length < 8) return null
-            return ClassifiedCard(
-                AutoCardKind.READ_ACTION, key, head.take(80), builtin,
+            verb == "read" || containsWord(norm, READ_VERBS) -> ClassifiedCard(
+                AutoCardKind.READ_ACTION,
+                stableKey(AutoCardKind.READ_ACTION, "read", account, domains),
+                head.take(80), builtin, actionKey(norm),
+            )
+            else -> return blocked(
+                "Tidak otomatis: jenis aksinya tidak dikenali — " +
+                    "tetap kamu putuskan manual.",
             )
         }
-        return null
+        val will = shouldAutoApprove(card, slot, rules, state, nowMs)
+        val reason = when {
+            will && card.builtin ->
+                "Akun boleh (aturan Seed) — disetujui otomatis selama " +
+                    "saklar hidup. Uang/rugi tetap manual."
+            will ->
+                "Sudah kamu percayai di slot ini — disetujui otomatis " +
+                    "selama saklar hidup."
+            !state.masterOn ->
+                "Belum otomatis: saklar auto-approve sedang MATI. " +
+                    "Hidupkan di panel Tugas."
+            card.builtin ->
+                "Akun boleh, tapi belum jalan otomatis — periksa saklar " +
+                    "auto-approve di panel Tugas."
+            else ->
+                "Belum otomatis: situs/aksi ini belum kamu percayai di " +
+                    "slot ini. Ketuk “Percaya ini” bila memang sepele."
+        }
+        return AutoDecision(card, reason, canTrust = !card.builtin, will)
     }
+
+    /**
+     * Kompatibilitas pemanggil lama. Null = tidak boleh otomatis.
+     * [slotContext] opsional: nama + label slot aktif.
+     */
+    fun classify(summary: String?, slotContext: String? = null): ClassifiedCard? =
+        evaluate(summary, slotContext).card
 
     /** Label tombol sekali yang boleh diklik otomatis. */
     fun isOnceLabel(label: String?): Boolean =
@@ -277,7 +425,8 @@ object AutoApproveLogic {
         if (card.builtin) return true
         return rules.any {
             it.enabled && it.slot == slot && it.kind == card.kind &&
-                it.key == card.key
+                (it.key == card.key ||
+                    (card.legacyKey.isNotEmpty() && it.key == card.legacyKey))
         }
     }
 

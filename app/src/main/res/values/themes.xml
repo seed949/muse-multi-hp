@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- v0.15.1: tema terang supaya ikon status bar (sinyal, jam, baterai)
-         gelap dan kelihatan di latar pasir. Tema lama Theme.Material
+         gelap dan kelihatan di latar perak platinum. Tema lama Theme.Material
          membuat ikon putih di latar terang = tidak kelihatan.
          Warna bar diganti dari kode mengikuti tema dashboard. -->
     <style name="Theme.MuseMulti" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:statusBarColor">#FFFFF9F0</item>
-        <item name="android:navigationBarColor">#FFFFF9F0</item>
+        <item name="android:statusBarColor">#FFF4F8FC</item>
+        <item name="android:navigationBarColor">#FFF4F8FC</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:windowBackground">#FFFFF9F0</item>
+        <item name="android:windowBackground">#FFF4F8FC</item>
     </style>
     <!-- v0.16.8-rapi: satu gaya untuk semua tombol alat di dashboard
          (ikon di atas, label kecil di bawah, ukuran seragam). -->
@@ -31,10 +31,12 @@
     <style name="ChipButton" parent="@android:style/Widget.Material.Button">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">40dp</item>
-        <item name="android:textSize">13sp</item>
+        <item name="android:textSize">12.5sp</item>
         <item name="android:textAllCaps">false</item>
-        <item name="android:paddingStart">12dp</item>
-        <item name="android:paddingEnd">12dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:paddingStart">8dp</item>
+        <item name="android:paddingEnd">8dp</item>
         <item name="android:paddingTop">0dp</item>
         <item name="android:paddingBottom">0dp</item>
         <item name="android:minWidth">0dp</item>

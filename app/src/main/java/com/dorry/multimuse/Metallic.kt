@@ -3,10 +3,9 @@ package com.dorry.multimuse
 import android.graphics.drawable.GradientDrawable
 
 /**
- * v0.18.4 zamrud-pasir: latar pasir hangat bersih, kartu nyaris
- * putih bergaris emas halus, aksen zamrud dalam yang tenang. Teks
- * tetap kontras: latar terang teks tinta hijau gelap, tombol utama
- * zamrud dalam teks putih.
+ * v0.18.6 biru metalik: latar perak platinum kebiruan, kartu
+ * nyaris putih bergaris amber halus, aksen navy baja ke biru
+ * elektrik. Teks tetap kontras tinggi di dua tema.
  */
 object Metallic {
 
@@ -21,17 +20,17 @@ object Metallic {
             (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
 
-    /** Latar dashboard v0.18.4: pasir hangat. */
+    /** Latar dashboard v0.18.6: perak platinum kebiruan. */
     fun background(): GradientDrawable = GradientDrawable(
         GradientDrawable.Orientation.TL_BR, LuxuryTheme.backgroundStops(),
     )
 
-    /** Latar gelap v0.18.4: zamrud malam bergradasi, bukan hitam polos. */
+    /** Latar gelap v0.18.6: biru malam metalik bergradasi. */
     fun darkBackground(): GradientDrawable = GradientDrawable(
         GradientDrawable.Orientation.TL_BR, LuxuryTheme.darkBackgroundStops(),
     )
 
-    /** Kartu gelap: zamrud lembut + garis emas sangat tipis. */
+    /** Kartu gelap: navy baja + garis amber sangat tipis. */
     fun darkCard(cornerRadiusPx: Float): GradientDrawable =
         GradientDrawable(
             GradientDrawable.Orientation.TL_BR, LuxuryTheme.darkCardStops(),
@@ -41,7 +40,7 @@ object Metallic {
             setStroke(1, LuxuryTheme.GOLD_SOFT)
         }
 
-    /** Kartu: nyaris putih hangat, garis tepi emas halus. */
+    /** Kartu: perak platinum, garis tepi amber halus. */
     fun card(cornerRadiusPx: Float): GradientDrawable =
         GradientDrawable(
             GradientDrawable.Orientation.TL_BR, LuxuryTheme.cardStops(),
@@ -51,7 +50,7 @@ object Metallic {
             setStroke(1, LuxuryTheme.GOLD_SOFT)
         }
 
-    /** Tombol utama: zamrud dalam tenang, teks putih tetap terbaca. */
+    /** Tombol utama: biru elektrik baja, teks putih tetap terbaca. */
     fun primaryButton(cornerRadiusPx: Float): GradientDrawable =
         GradientDrawable(
             GradientDrawable.Orientation.TL_BR, LuxuryTheme.primaryStops(),
@@ -61,13 +60,13 @@ object Metallic {
             setStroke(1, LuxuryTheme.GOLD_SOFT)
         }
 
-    /** Dock melayang: pasir pucat dengan garis tepi halus. */
+    /** Dock melayang: perak platinum pucat, garis tepi halus. */
     fun dock(cornerRadiusPx: Float, strokePx: Int): GradientDrawable =
         GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(
-                0xF7FFFDF8.toInt(), 0xF7F6EBD8.toInt(),
-                0xF7FAF1E0.toInt(), 0xF7EFE0C8.toInt(),
+                0xF7FFFFFF.toInt(), 0xF7E8F0F8.toInt(),
+                0xF7EEF4FA.toInt(), 0xF7DCE8F4.toInt(),
             ),
         ).apply {
             shape = GradientDrawable.RECTANGLE

@@ -308,6 +308,10 @@ class MainActivity : Activity() {
         adapter.loginExpiredAt = { space -> expiredSnap[space.slot] ?: 0L }
         adapter.alive = { space -> space.slot in aliveSnap }
         adapter.quota = { space -> quotaSnap[space.slot] }
+        val quotaFailSnap = spaces.associate {
+            it.slot to SlotStateStore.readQuotaFailure(this, it.slot)
+        }
+        adapter.quotaFailure = { space -> quotaFailSnap[space.slot] }
         adapter.unread = { space -> unreadSnap[space.slot] ?: 0 }
         adapter.quotaHistory = { space -> historySnap[space.slot] ?: emptyList() }
         adapter.update(filteredSpaces())
@@ -452,7 +456,7 @@ class MainActivity : Activity() {
                     text = space.name + if (asleep) " — slot tidur" else ""
                     textSize = 15f
                     setTypeface(null, Typeface.BOLD)
-                    setTextColor(PanelUi.titleColor(dark))
+                    setTextColor(PanelUi.cardTitleColor(dark, attention = true))
                 })
                 body.addView(TextView(this).apply {
                     text = if (asleep) {
@@ -462,7 +466,7 @@ class MainActivity : Activity() {
                         card.summary
                     }
                     textSize = 13f
-                    setTextColor(PanelUi.mutedColor(dark))
+                    setTextColor(PanelUi.cardMutedColor(dark, attention = true))
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -501,52 +505,45 @@ class MainActivity : Activity() {
                     openSpace(space)
                 }
                 body.addView(actions)
-                // v0.18.2 saringan Seed: akun boleh jalan otomatis
-                // saat saklar hidup; situs/aksi baru hanya jadi aturan
-                // percaya lewat tekanan eksplisit Seed di kartu ini;
-                // uang/rugi/akun pengecualian tidak ditawari sama sekali.
-                val classified = AutoApproveLogic.classify(card.summary)
-                if (!asleep && classified != null && classified.builtin) {
+                // v0.18.6: setiap kartu menunggu menampilkan alasan
+                // jujur kenapa tidak diauto-approve; tombol Percaya ini
+                // membuat aturan berkunci stabil (jenis aksi + situs/
+                // akun) yang cocok untuk kartu berikutnya.
+                if (!asleep) {
+                    val decision = AutoApproveLogic.evaluate(
+                        card.summary,
+                        slotContext = "${space.name} ${space.label}",
+                        slot = space.slot,
+                        rules = AutoApproveStore.rules(this),
+                        state = AutoApproveStore.state(this),
+                        nowMs = System.currentTimeMillis(),
+                    )
                     body.addView(PanelUi.note(
-                        this, dark,
-                        "Akun boleh (aturan Seed) — kartu sepele ini " +
-                            "disetujui otomatis bila saklar auto-approve " +
-                            "hidup. Uang/rugi tetap manual.",
+                        this, dark, decision.reason, attention = true,
                     ).apply {
                         layoutParams = LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.WRAP_CONTENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT,
                         ).apply { topMargin = dp(8) }
                     })
-                } else if (!asleep && classified != null) {
-                    body.addView(Button(this).apply {
-                        text = "🛡️ Percaya ini di ${space.name}"
-                        isAllCaps = false
-                        textSize = 13.5f
-                        minHeight = dp(48)
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                        ).apply { topMargin = dp(8) }
-                        setOnClickListener {
-                            confirmTrust(space, card, classified) {
-                                approvalDialog.dismiss()
+                    val classified = decision.card
+                    if (classified != null && decision.canTrust) {
+                        body.addView(Button(this).apply {
+                            text = "🛡️ Percaya ini di ${space.name}"
+                            isAllCaps = false
+                            textSize = 13.5f
+                            minHeight = dp(48)
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                            ).apply { topMargin = dp(8) }
+                            setOnClickListener {
+                                confirmTrust(space, card, classified) {
+                                    approvalDialog.dismiss()
+                                }
                             }
-                        }
-                    })
-                } else if (!asleep) {
-                    body.addView(PanelUi.note(
-                        this, dark,
-                        "Kartu ini tidak bisa diauto-approve " +
-                            "(uang, rugi, akun pengecualian Gmail/Shopee " +
-                            "utama/Facebook/pencairan, atau jenisnya tidak " +
-                            "pasti) — tetap kamu putuskan manual.",
-                    ).apply {
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                        ).apply { topMargin = dp(8) }
-                    })
+                        })
+                    }
                 }
                 cardView.addView(body)
                 root.addView(cardView)
@@ -602,13 +599,21 @@ class MainActivity : Activity() {
                 text = space.name
                 textSize = 16f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(PanelUi.titleColor(dark))
+                setTextColor(
+                    PanelUi.cardTitleColor(
+                        dark, TaskPanelLogic.needsAttention(counts),
+                    ),
+                )
             })
             if (!read || counts == null) {
                 body.addView(TextView(this).apply {
                     text = "belum terbaca"
                     textSize = 12.5f
-                    setTextColor(PanelUi.mutedColor(dark))
+                    setTextColor(
+                        PanelUi.cardMutedColor(
+                            dark, TaskPanelLogic.needsAttention(counts),
+                        ),
+                    )
                 })
             } else {
                 val chips = LinearLayout(this).apply {
@@ -621,7 +626,7 @@ class MainActivity : Activity() {
                 val waiting = counts.waitingApproval
                 chips.addView(PanelUi.chip(
                     this, "menunggu", waiting,
-                    if (waiting > 0) 0xFFE64A19.toInt() else 0xFFFFF3E0.toInt(),
+                    if (waiting > 0) 0xFFC63D00.toInt() else 0xFFFFF3E0.toInt(),
                     if (waiting > 0) Color.WHITE else 0xFFBF360C.toInt(),
                 ))
                 listOf(
@@ -711,7 +716,7 @@ class MainActivity : Activity() {
         val what = if (classified.kind == AutoCardKind.SITE) {
             "situs ${classified.key}"
         } else {
-            "aksi ini:\n“${classified.label}”"
+            "jenis aksi yang sama (${classified.key})"
         }
         AlertDialog.Builder(this)
             .setTitle("🛡️ Percaya ini?")
@@ -1054,16 +1059,16 @@ class MainActivity : Activity() {
     /** Chip filter aktif diberi aksen, yang lain netral. */
     private fun refreshFilterChips() {
         val dark = DashboardPrefs.theme(this) == DashboardTheme.DARK
-        val card = if (dark) 0xFF17352C.toInt() else 0xF7FFFFFF.toInt()
-        val title = if (dark) 0xFFF2F7F0.toInt() else 0xFF14342A.toInt()
-        val accent = 0xFF0E6B4F.toInt()
+        val card = if (dark) 0xFF102A4A.toInt() else 0xF7FFFFFF.toInt()
+        val title = if (dark) 0xFFF2F7FC.toInt() else 0xFF0B2440.toInt()
+        val accent = 0xFF155AAD.toInt()
         fun chip(id: Int, active: Boolean) {
             findViewById<Button>(id).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(14).toFloat()
                     setColor(if (active) accent else card)
-                    setStroke(dp(1), 0x33C9973F)
+                    setStroke(dp(1), 0x66D9930D)
                 }
                 setTextColor(if (active) Color.WHITE else title)
             }
@@ -1077,7 +1082,7 @@ class MainActivity : Activity() {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(14).toFloat()
                     setColor(card)
-                    setStroke(dp(1), 0x33C9973F)
+                    setStroke(dp(1), 0x66D9930D)
                 }
                 setTextColor(title)
             }
@@ -1092,7 +1097,7 @@ class MainActivity : Activity() {
         dock.background = if (dark) GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(32).toFloat()
-            setColor(0xE6123128.toInt())
+            setColor(0xE60A2138.toInt())
             setStroke(dp(1), 0x33FFFFFF)
         } else Metallic.dock(dp(32).toFloat(), dp(1))
         // v0.15.1: ikon dock mengecil supaya semua muat selebar layar
@@ -1280,7 +1285,7 @@ class MainActivity : Activity() {
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                 ).apply { bottomMargin = dp(6) }
-                row.minimumHeight = dp(56)
+                row.minimumHeight = dp(54)
                 row.contentDescription = entry.label + ". " + entry.description
                 // Ikon entri di lingkaran lembut, sejajar semua baris.
                 row.addView(TextView(this).apply {
@@ -1292,7 +1297,7 @@ class MainActivity : Activity() {
                     }
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
-                        setColor(if (dark) 0xFF1D4236.toInt() else 0xFFF3E7D3.toInt())
+                        setColor(if (dark) 0xFF17365C.toInt() else 0xFFE3EDF7.toInt())
                         setStroke(dp(1), LuxuryTheme.GOLD_SOFT)
                     }
                 })
@@ -1328,10 +1333,10 @@ class MainActivity : Activity() {
                     state.text = value
                     state.visibility = if (value.isEmpty()) View.GONE else View.VISIBLE
                     val (bg, fg) = when {
-                        entry.id == "task_panel" -> 0xFFFCE4EC.toInt() to 0xFFC2185B.toInt()
-                        value == "Aktif" -> 0xFFDFF2E4.toInt() to 0xFF1E6B45.toInt()
-                        dark -> 0xFF1D4236.toInt() to 0xFFA9BFB2.toInt()
-                        else -> 0xFFF3E7D3.toInt() to 0xFF6B5B3E.toInt()
+                        entry.id == "task_panel" -> 0xFFFFF3E0.toInt() to 0xFFB26A00.toInt()
+                        value == "Aktif" -> 0xFFDCEBFA.toInt() to 0xFF155AAD.toInt()
+                        dark -> 0xFF17365C.toInt() to 0xFFA9BED2.toInt()
+                        else -> 0xFFE3EDF7.toInt() to 0xFF405A72.toInt()
                     }
                     state.background = GradientDrawable().apply {
                         shape = GradientDrawable.RECTANGLE
@@ -1375,7 +1380,7 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(12); bottomMargin = dp(6) }
-            header.minimumHeight = dp(60)
+            header.minimumHeight = dp(56)
             header.addView(TextView(this).apply {
                 text = folder.icon
                 textSize = 20f
@@ -1385,7 +1390,7 @@ class MainActivity : Activity() {
                 }
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(if (dark) 0xFF0E6B4F.toInt() else 0xFFDFF2E4.toInt())
+                    setColor(if (dark) 0xFF155AAD.toInt() else 0xFFDCEBFA.toInt())
                     setStroke(dp(1), LuxuryTheme.GOLD_SOFT)
                 }
             })
@@ -1420,7 +1425,7 @@ class MainActivity : Activity() {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(999).toFloat()
-                    setColor(if (dark) 0xFF1D4236.toInt() else 0xFFF3E7D3.toInt())
+                    setColor(if (dark) 0xFF17365C.toInt() else 0xFFE3EDF7.toInt())
                 }
                 setTextColor(PanelUi.mutedColor(dark))
             })
@@ -1468,7 +1473,7 @@ class MainActivity : Activity() {
     }
 
     private fun showThemeDialog() {
-        val labels = arrayOf("Zamrud-pasir (khas Seed)", "Gelap", "Terang", "Gambar sendiri…")
+        val labels = arrayOf("Biru metalik (khas Seed)", "Gelap", "Terang", "Gambar sendiri…")
         val current = when (DashboardPrefs.theme(this)) {
             DashboardTheme.PINK -> 0
             DashboardTheme.DARK -> 1
@@ -1520,17 +1525,17 @@ class MainActivity : Activity() {
         // Ikon status/navigation bar gelap di tema terang, terang di gelap.
         SystemBars.paint(
             this,
-            if (dark) 0xFF0C1F1A.toInt() else 0xFFFFF9F0.toInt(),
+            if (dark) 0xFF071426.toInt() else 0xFFF4F8FC.toInt(),
             lightIcons = !dark,
         )
         wallpaper.visibility = View.GONE
         scrim.visibility = View.GONE
         when (theme) {
             DashboardTheme.PINK -> root.background = Metallic.background()
-            DashboardTheme.LIGHT -> root.setBackgroundColor(0xFFFAF7F0.toInt())
+            DashboardTheme.LIGHT -> root.setBackgroundColor(0xFFEAF1F8.toInt())
             DashboardTheme.DARK -> root.background = Metallic.darkBackground()
             DashboardTheme.CUSTOM -> {
-                root.setBackgroundColor(0xFFFFF9F0.toInt())
+                root.setBackgroundColor(0xFFF4F8FC.toInt())
                 val uri = DashboardPrefs.wallpaperUri(this)
                 if (uri != null) {
                     try {
@@ -1548,9 +1553,9 @@ class MainActivity : Activity() {
                 }
             }
         }
-        val titleColor = if (dark) 0xFFF2F7F0.toInt() else 0xFF14342A.toInt()
-        val mutedColor = if (dark) 0xFFA9BFB2.toInt() else 0xFF5F7268.toInt()
-        val cardColor = if (dark) 0xFF17352C.toInt() else 0xFFFFFFFF.toInt()
+        val titleColor = if (dark) 0xFFF2F7FC.toInt() else 0xFF0B2440.toInt()
+        val mutedColor = if (dark) 0xFFA9BED2.toInt() else 0xFF4E6478.toInt()
+        val cardColor = if (dark) 0xFF102A4A.toInt() else 0xFFFFFFFF.toInt()
         title.setTextColor(titleColor)
         subtitle.setTextColor(mutedColor)
         // v0.17.2: di tema gambar sendiri, kepala dashboard diberi
@@ -1576,7 +1581,7 @@ class MainActivity : Activity() {
             setColor(cardColor)
         } else Metallic.card(dp(20).toFloat())
         findViewById<TextView>(R.id.summary_title).setTextColor(
-            if (dark) 0xFF8FD0B4.toInt() else 0xFF0E6B4F.toInt(),
+            if (dark) 0xFF8FC1F2.toInt() else 0xFF155AAD.toInt(),
         )
         findViewById<EditText>(R.id.search_box).apply {
             background = if (dark) GradientDrawable().apply {
@@ -1608,7 +1613,7 @@ class MainActivity : Activity() {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(16).toFloat()
                 setColor(bg)
-                setStroke(dp(1), 0x33C9973F)
+                setStroke(dp(1), 0x66D9930D)
             }
             setTextColor(fg)
             elevation = dp(1).toFloat()

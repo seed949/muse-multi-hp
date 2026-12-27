@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Kartu slot v0.16.8-rapi: lebih ringkas & seragam — avatar 54dp,
+<!-- Kartu slot v0.18.6 biru metalik: padat seragam — avatar 44dp,
      nama 16sp satu baris, status + kuota 12sp satu baris masing-masing. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/space_card"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="horizontal"
-    android:paddingStart="10dp"
-    android:paddingEnd="10dp"
+    android:paddingStart="12dp"
+    android:paddingEnd="8dp"
     android:paddingTop="10dp"
     android:paddingBottom="10dp"
     android:layout_marginBottom="8dp"
@@ -59,7 +59,7 @@
             android:ellipsize="end"
             android:textSize="16sp"
             android:textStyle="bold"
-            android:textColor="#FF241722" />
+            android:textColor="#FF0B2440" />
 
         <TextView
             android:id="@+id/space_status"
@@ -69,17 +69,18 @@
             android:singleLine="true"
             android:ellipsize="end"
             android:textSize="12sp"
-            android:textColor="#FF7A6472" />
+            android:textColor="#FF4E6478" />
 
         <TextView
             android:id="@+id/space_url"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:singleLine="true"
+            android:maxLines="2"
             android:ellipsize="end"
+            android:lineSpacingMultiplier="1.15"
             android:textSize="12sp"
-            android:textColor="#FF9A8291" />
+            android:textColor="#FF4E6478" />
 
         <!-- v0.17: grafik kecil riwayat kuota, tampil bila >=2 titik. -->
         <com.dorry.multimuse.SparklineView
@@ -101,7 +102,7 @@
         android:paddingBottom="8dp"
         android:text="≡"
         android:textSize="18sp"
-        android:textColor="#FFC9A7B8"
+        android:textColor="#FF8AA3B8"
         android:contentDescription="Geser untuk mengubah urutan" />
 
     <TextView
@@ -111,5 +112,5 @@
         android:paddingEnd="4dp"
         android:text="›"
         android:textSize="22sp"
-        android:textColor="#FFC9A7B8" />
+        android:textColor="#FF8AA3B8" />
 </LinearLayout>

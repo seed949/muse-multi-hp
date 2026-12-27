@@ -257,7 +257,6 @@ open class SpaceActivity : Activity() {
          */
         private const val JS_TEXT_PROBE =
             "(function(){try{var out=[];" +
-                "if(document.body)out.push(document.body.innerText||'');" +
                 "var els=document.querySelectorAll(" +
                 "'[role=\"dialog\"],[role=\"alertdialog\"],dialog,[aria-modal=\"true\"]');" +
                 "for(var i=0;i<els.length&&i<8;i++){" +
@@ -267,6 +266,10 @@ open class SpaceActivity : Activity() {
                 "var a=lab[j].getAttribute('aria-label')||'';" +
                 "if(/usage|quota|weekly|limit|kuota|%/.test(a.toLowerCase()))" +
                 "{out.push(a);c++}}" +
+                // v0.18.6: dialog/aria Usage didahulukan sebelum isi
+                // halaman supaya tidak terpotong batas 30000 dan
+                // parser berjangkar tidak tenggelam teks percakapan.
+                "if(document.body)out.push(document.body.innerText||'');" +
                 "return out.join('\\n').substring(0,30000)" +
                 "}catch(e){return ''}})()"
 
@@ -950,14 +953,14 @@ open class SpaceActivity : Activity() {
             val dark = ThemeSync.isDark(ThemeFile.read(this))
             SystemBars.paint(
                 this,
-                if (dark) 0xFF241A24.toInt() else 0xFFFBF6F3.toInt(),
+                if (dark) 0xFF0A2138.toInt() else 0xFFF5F9FD.toInt(),
                 lightIcons = !dark,
             )
             val topbar = findViewById<View>(R.id.space_topbar)
             topbar.setBackgroundColor(
-                if (dark) 0xFF241A24.toInt() else 0xFFFBF6F3.toInt(),
+                if (dark) 0xFF0A2138.toInt() else 0xFFF5F9FD.toInt(),
             )
-            val titleColor = if (dark) 0xFFF6EEF4.toInt() else 0xFF2B2326.toInt()
+            val titleColor = if (dark) 0xFFF2F7FC.toInt() else 0xFF0B2440.toInt()
             findViewById<TextView>(R.id.space_title).setTextColor(titleColor)
             findViewById<TextView>(R.id.zoom_label).setTextColor(titleColor)
             val pill = if (dark) R.drawable.pill_dark else R.drawable.pill_white
@@ -1260,6 +1263,10 @@ open class SpaceActivity : Activity() {
      * lewat aturan percaya Seed); di sini hanya gerbang origin https
      * muse.ai persis + klik tombol Allow sekali + log aktivitas.
      */
+    /** Konteks akun slot aktif untuk saringan auto-approve v0.18.6. */
+    private fun slotContext(): String =
+        if (::space.isInitialized) "${space.name} ${space.label}" else ""
+
     private fun maybeAutoApprove() {
         try {
             val now = System.currentTimeMillis()
@@ -1285,7 +1292,7 @@ open class SpaceActivity : Activity() {
                     .distinctBy { it.id }
                 ApprovalStore.writeCards(this, slot, cards)
                 val target = cards.firstOrNull { card ->
-                    val classified = AutoApproveLogic.classify(card.summary)
+                    val classified = AutoApproveLogic.classify(card.summary, slotContext())
                     classified != null &&
                         AutoApproveLogic.shouldAutoApprove(
                             classified, slot, freshRules, freshState,
@@ -1296,7 +1303,7 @@ open class SpaceActivity : Activity() {
                             System.currentTimeMillis(),
                         )
                 } ?: return@evaluateJavascript
-                val classified = AutoApproveLogic.classify(target.summary)
+                val classified = AutoApproveLogic.classify(target.summary, slotContext())
                     ?: return@evaluateJavascript
                 // Tandai SEBELUM klik: redraw lambat tidak boleh jadi
                 // klik kedua pada kartu yang sama.
@@ -1310,7 +1317,7 @@ open class SpaceActivity : Activity() {
                     jsAutoApprovalClick(target.summary),
                 ) { clickRaw ->
                     val result = clickRaw?.trim()?.trim('"') ?: "notfound"
-                    if (result == "notfound") return@evaluateJavascript
+                    // v0.18.6: kegagalan klik dicatat, tidak diam lagi.
                     AutoApproveStore.appendLog(
                         this,
                         AutoLogEntry(
@@ -1319,7 +1326,9 @@ open class SpaceActivity : Activity() {
                             label = classified.label,
                             result = when (result) {
                                 "ok" -> "disetujui otomatis"
-                                else -> "tidak diklik: kartu ambigu"
+                                "ambiguous" -> "tidak diklik: kartu ambigu"
+                                else -> "tidak diklik: tombol Allow sekali/" +
+                                    "Tolak tidak ditemukan di kartu"
                             },
                         ),
                     )
@@ -1388,9 +1397,18 @@ open class SpaceActivity : Activity() {
                 val text = try {
                     org.json.JSONArray("[$raw]").optString(0)
                 } catch (e: Exception) { "" }
-                if (text.isBlank()) return@evaluateJavascript
                 val quota = QuotaLogic.parse(text)
-                quota?.let { SlotStateStore.writeQuota(this, slot, it) }
+                if (quota != null) {
+                    SlotStateStore.writeQuota(this, slot, quota)
+                    SlotStateStore.clearQuotaFailure(this, slot)
+                } else {
+                    // v0.18.6: kegagalan dicatat alasannya; angka lama
+                    // tidak dicap segar.
+                    SlotStateStore.writeQuotaFailure(
+                        this, slot, QuotaLogic.failureReason(text),
+                    )
+                }
+                if (text.isBlank()) return@evaluateJavascript
                 val tasks = TaskLogic.parse(text)
                 SlotStateStore.writeTasks(this, slot, tasks)
                 evaluateAlerts(quota, tasks)

@@ -204,7 +204,7 @@ class LockActivity : FragmentActivity() {
             textSize = 17f
             setTypeface(null, Typeface.BOLD)
             setTextColor(0xFF1A1A2E.toInt())
-            setBackgroundColor(0xFF0E9F8A.toInt())
+            setBackgroundColor(0xFF155AAD.toInt())
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,

@@ -6,7 +6,7 @@
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FFFFF9F0">
+    android:background="#FFF4F8FC">
 
     <ImageView
         android:id="@+id/wallpaper"
@@ -20,7 +20,7 @@
         android:id="@+id/wallpaper_scrim"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#E8FAF3E4"
+        android:background="#E8EEF4F8"
         android:visibility="gone" />
 
     <LinearLayout
@@ -46,10 +46,10 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/app_name"
-            android:textSize="28sp"
+            android:textSize="26sp"
             android:textStyle="bold"
             android:letterSpacing="-0.01"
-            android:textColor="#FF14342A" />
+            android:textColor="#FF0B2440" />
 
         <TextView
             android:id="@+id/subtitle"
@@ -59,7 +59,7 @@
             android:text="@string/dashboard_subtitle"
             android:textSize="13sp"
             android:lineSpacingMultiplier="1.15"
-            android:textColor="#FF5F7268" />
+            android:textColor="#FF4E6478" />
         </LinearLayout>
 
         <!-- Strip ringkasan kompak: label kecil + isi satu-dua baris. -->
@@ -67,7 +67,7 @@
             android:id="@+id/summary_card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="12dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:paddingStart="16dp"
@@ -85,7 +85,7 @@
                 android:textSize="11sp"
                 android:textStyle="bold"
                 android:letterSpacing="0.12"
-                android:textColor="#FF0E6B4F" />
+                android:textColor="#FF155AAD" />
 
             <TextView
                 android:id="@+id/summary_text"
@@ -95,13 +95,13 @@
                 android:layout_marginStart="10dp"
                 android:textSize="13sp"
                 android:lineSpacingMultiplier="1.15"
-                android:textColor="#FF14342A" />
+                android:textColor="#FF0B2440" />
         </LinearLayout>
 
         <EditText
             android:id="@+id/search_box"
             android:layout_width="match_parent"
-            android:layout_height="50dp"
+            android:layout_height="48dp"
             android:layout_marginTop="10dp"
             android:hint="Cari nama atau label slot…"
             android:inputType="text"
@@ -172,7 +172,7 @@
             android:gravity="center"
             android:text="@string/empty_state"
             android:textSize="14sp"
-            android:textColor="#FF5F7268"
+            android:textColor="#FF4E6478"
             android:visibility="gone" />
 
         <androidx.recyclerview.widget.RecyclerView
@@ -180,7 +180,7 @@
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="10dp"
             android:clipToPadding="false"
             android:paddingBottom="4dp" />
 
@@ -194,7 +194,7 @@
             <Button
                 android:id="@+id/btn_add_space"
                 android:layout_width="0dp"
-                android:layout_height="54dp"
+                android:layout_height="52dp"
                 android:layout_weight="1.15"
                 android:text="@string/add_space"
                 android:textSize="15sp"
@@ -204,7 +204,7 @@
             <Button
                 android:id="@+id/btn_diskusi"
                 android:layout_width="0dp"
-                android:layout_height="54dp"
+                android:layout_height="52dp"
                 android:layout_weight="1"
                 android:layout_marginStart="10dp"
                 android:text="Diskusi Discord"
@@ -218,7 +218,7 @@
         <Button
             android:id="@+id/btn_menu"
             android:layout_width="match_parent"
-            android:layout_height="54dp"
+            android:layout_height="52dp"
             android:layout_marginTop="10dp"
             android:text="☰ Menu"
             android:textSize="15sp"

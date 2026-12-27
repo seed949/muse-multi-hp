@@ -395,7 +395,7 @@ open class DiskusiActivity : Activity() {
             button.text = displayName(i)
             val selected = i == panelIndex
             button.setBackgroundColor(
-                if (selected) 0xFF0E9F8A.toInt() else 0xFFE0E0E0.toInt(),
+                if (selected) 0xFF155AAD.toInt() else 0xFFE0E0E0.toInt(),
             )
             button.setTextColor(
                 if (selected) 0xFFFFFFFF.toInt() else 0xFF1A1A2E.toInt(),

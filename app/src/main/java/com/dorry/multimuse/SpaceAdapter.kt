@@ -26,8 +26,8 @@ class SpaceAdapter(
     var cardColor: Int = 0xFFFFFFFF.toInt()
     /** Kartu pink metalik di tema terang (v0.15.1). */
     var metallicCards: Boolean = true
-    var titleColor: Int = 0xFF14342A.toInt()
-    var mutedColor: Int = 0xFF5F7268.toInt()
+    var titleColor: Int = 0xFF0B2440.toInt()
+    var mutedColor: Int = 0xFF4E6478.toInt()
     var lastOpened: (Space) -> Long = { 0L }
     var loginState: (Space) -> LoginState = { LoginState.UNKNOWN }
     /** v0.18.5: kapan status login terakhir dicek; kapan sesi tercatat
@@ -37,6 +37,8 @@ class SpaceAdapter(
     var alive: (Space) -> Boolean = { false }
     /** v0.16: kuota terbaca + badge balasan baru per slot. */
     var quota: (Space) -> QuotaInfo? = { null }
+    /** v0.18.6: (waktu, alasan) bacaan kuota terakhir gagal. */
+    var quotaFailure: (Space) -> Pair<Long, String>? = { null }
     /** v0.17: riwayat kuota untuk grafik kecil di kartu. */
     var quotaHistory: (Space) -> List<QuotaPoint> = { emptyList() }
     var unread: (Space) -> Int = { 0 }
@@ -131,12 +133,21 @@ class SpaceAdapter(
         val badge = BadgeLogic.label(unread(space))
         val q = quota(space)
         val freshness = QuotaFreshnessLogic.freshness(q?.readAtMs ?: 0L, now)
+        val failure = quotaFailure(space)
+        val failureText = if (failure != null &&
+            (q == null || failure.first > q.readAtMs)
+        ) {
+            " · gagal baca: ${failure.second}"
+        } else {
+            ""
+        }
         val quotaText = if (q == null) {
-            QuotaLogic.label(null)
+            QuotaLogic.label(null) + failureText
         } else {
             val warn = if (freshness == QuotaFreshnessLogic.Freshness.STALE) "⚠ " else ""
             warn + QuotaLogic.label(q) +
-                " · " + QuotaFreshnessLogic.ageLabel(q.readAtMs, now)
+                " · " + QuotaFreshnessLogic.ageLabel(q.readAtMs, now) +
+                failureText
         }
         holder.url.text = openedLabel.replaceFirstChar { it.uppercase() } +
             " • " + quotaText +

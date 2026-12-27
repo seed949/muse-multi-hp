@@ -2,6 +2,6 @@
 <!-- v0.18.4: zamrud dalam bergradasi + garis emas tipis. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <corners android:radius="22dp" />
-    <gradient android:startColor="#12795B" android:centerColor="#0E6B4F" android:endColor="#0A5741" android:angle="315" />
-    <stroke android:width="1dp" android:color="#66C9973F" />
+    <gradient android:startColor="#1D6FD1" android:centerColor="#155AAD" android:endColor="#0E478C" android:angle="315" />
+    <stroke android:width="1dp" android:color="#66D9930D" />
 </shape>

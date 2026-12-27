@@ -8,15 +8,18 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#FFFFF9F0">
+    android:background="#FFF4F8FC">
 
     <!-- Bilah atas: judul + muat ulang panel aktif -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:background="#FF0B3D2E"
-        android:padding="12dp">
+        android:background="#FF0A2A52"
+        android:paddingStart="16dp"
+        android:paddingEnd="8dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp">
 
         <TextView
             android:layout_width="0dp"
@@ -51,7 +54,11 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginEnd="2dp"
-            android:textSize="12sp"
+            android:textSize="11.5sp"
+            android:minWidth="0dp"
+            android:minHeight="44dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
             android:maxLines="1"
             android:ellipsize="end"
             android:text="Muse 1" />
@@ -62,7 +69,11 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginEnd="2dp"
-            android:textSize="12sp"
+            android:textSize="11.5sp"
+            android:minWidth="0dp"
+            android:minHeight="44dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
             android:maxLines="1"
             android:ellipsize="end"
             android:text="Muse 2" />
@@ -73,7 +84,11 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginEnd="2dp"
-            android:textSize="12sp"
+            android:textSize="11.5sp"
+            android:minWidth="0dp"
+            android:minHeight="44dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
             android:maxLines="1"
             android:ellipsize="end"
             android:text="Muse 3" />
@@ -84,7 +99,11 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginEnd="2dp"
-            android:textSize="12sp"
+            android:textSize="11.5sp"
+            android:minWidth="0dp"
+            android:minHeight="44dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
             android:maxLines="1"
             android:ellipsize="end"
             android:text="Muse 4" />
@@ -95,7 +114,11 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginEnd="2dp"
-            android:textSize="12sp"
+            android:textSize="11.5sp"
+            android:minWidth="0dp"
+            android:minHeight="44dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
             android:maxLines="1"
             android:ellipsize="end"
             android:text="Muse 5" />
@@ -105,7 +128,11 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:textSize="12sp"
+            android:textSize="11.5sp"
+            android:minWidth="0dp"
+            android:minHeight="44dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
             android:maxLines="1"
             android:ellipsize="end"
             android:text="Claude" />
@@ -135,7 +162,7 @@
         android:paddingTop="6dp"
         android:text="@string/diskusi_hint"
         android:textSize="12sp"
-        android:textColor="#FF5F7268" />
+        android:textColor="#FF4E6478" />
 
     <!-- Bar input bersama -->
     <LinearLayout

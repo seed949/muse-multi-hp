@@ -11,7 +11,7 @@ import android.widget.TextView
 
 /**
  * v0.16.3: gaya bersama dialog panel (tugas, RAM, update) supaya
- * selaras dashboard (v0.18.4 zamrud-pasir), bukan putih polos bawaan.
+ * selaras dashboard (v0.18.6 biru metalik), bukan putih polos bawaan.
  * Murni tampilan; tidak ada logika di sini.
  */
 object PanelUi {
@@ -20,16 +20,28 @@ object PanelUi {
         (v * activity.resources.displayMetrics.density).toInt()
 
     fun titleColor(dark: Boolean): Int =
-        if (dark) 0xFFF2F7F0.toInt() else 0xFF14342A.toInt()
+        if (dark) LuxuryTheme.TEXT_DARK else LuxuryTheme.TEXT_LIGHT
 
     fun mutedColor(dark: Boolean): Int =
-        if (dark) 0xFFA9BFB2.toInt() else 0xFF5F7268.toInt()
+        if (dark) LuxuryTheme.MUTED_DARK else LuxuryTheme.MUTED_LIGHT
 
-    /** Wadah dialog: latar pasir (atau zamrud malam) + judul besar. */
+    /**
+     * v0.18.6: kartu perhatian selalu berlatar krem/amber terang di
+     * dua tema, jadi teksnya selalu gelap — sebelumnya di tema gelap
+     * nama slot putih di atas krem nyaris tidak terbaca (bukti
+     * tangkapan layar Zeed).
+     */
+    fun cardTitleColor(dark: Boolean, attention: Boolean): Int =
+        if (attention) LuxuryTheme.ATTENTION_TEXT else titleColor(dark)
+
+    fun cardMutedColor(dark: Boolean, attention: Boolean): Int =
+        if (attention) LuxuryTheme.ATTENTION_MUTED else mutedColor(dark)
+
+    /** Wadah dialog: perak platinum (atau biru malam) + judul besar. */
     fun container(activity: Activity, dark: Boolean, title: String): LinearLayout {
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(activity, 20), dp(activity, 18), dp(activity, 20), dp(activity, 14))
+            setPadding(dp(activity, 18), dp(activity, 16), dp(activity, 18), dp(activity, 14))
             background = if (dark) Metallic.darkBackground().apply {
                 cornerRadius = dp(activity, 28).toFloat()
                 setStroke(1, LuxuryTheme.GOLD_SOFT)
@@ -64,20 +76,20 @@ object PanelUi {
         LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(activity, 14), dp(activity, 12), dp(activity, 14), dp(activity, 12))
+            setPadding(dp(activity, 14), dp(activity, 11), dp(activity, 14), dp(activity, 11))
             background = when {
                 attention -> GradientDrawable(
                     GradientDrawable.Orientation.TL_BR,
                     intArrayOf(0xFFFFF3E0.toInt(), 0xFFFFE0B2.toInt(), 0xFFFFF8E1.toInt()),
                 ).apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(activity, 22).toFloat()
+                    cornerRadius = dp(activity, 20).toFloat()
                     setStroke(dp(activity, 2), 0xFFE64A19.toInt())
                 }
                 dark -> GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(activity, 22).toFloat()
-                    setColor(0xFF17352C.toInt())
+                    cornerRadius = dp(activity, 20).toFloat()
+                    setColor(0xFF102A4A.toInt())
                     setStroke(1, 0x33FFFFFF)
                 }
                 else -> Metallic.card(dp(activity, 18).toFloat())
@@ -115,7 +127,7 @@ object PanelUi {
         })
     }
 
-    /** Tombol utama zamrud selebar wadah. */
+    /** Tombol utama biru metalik selebar wadah. */
     fun primaryButton(activity: Activity, label: String, onClick: () -> Unit): TextView =
         TextView(activity).apply {
             text = label
@@ -146,10 +158,13 @@ object PanelUi {
         )
     }
 
-    fun note(activity: Activity, dark: Boolean, text: String): TextView =
+    fun note(
+        activity: Activity, dark: Boolean, text: String,
+        attention: Boolean = false,
+    ): TextView =
         TextView(activity).apply {
             this.text = text
             textSize = 12.5f
-            setTextColor(mutedColor(dark))
+            setTextColor(cardMutedColor(dark, attention))
         }
 }
