@@ -1618,8 +1618,9 @@ class MainActivity : Activity() {
         list.addView(PanelUi.note(
             this, dark,
             "Lapisan warna di atas halaman Muse di slot dan ruang " +
-                "diskusi Muse: latar, gelembung pesan, dan aksen " +
-                "mengikuti tema terpilih. Ini bukan tema resmi Muse; " +
+                "diskusi Muse: hanya latar halaman dan aksen garis " +
+                "kotak ketik mengikuti tema terpilih; gelembung pesan " +
+                "dan teks tetap asli Muse. Ini bukan tema resmi Muse; " +
                 "bila Muse mengubah tampilannya, warnanya bisa " +
                 "berubah atau berhenti berlaku. Matikan untuk kembali " +
                 "ke tampilan asli Muse.",

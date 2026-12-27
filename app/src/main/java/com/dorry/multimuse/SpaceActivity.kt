@@ -1012,8 +1012,9 @@ open class SpaceActivity : Activity() {
         try {
             val raw = ThemeFile.read(this)
             if (ThemeSync.chatTint(raw)) {
-                val v = ThemeSync.palette(raw).variant(ThemeSync.isDark(raw))
-                wv.evaluateJavascript(ChatTint.applyScript(v), null)
+                wv.evaluateJavascript(
+                    ChatTint.applyScript(ThemeSync.palette(raw)), null,
+                )
             } else {
                 wv.evaluateJavascript(ChatTint.removeScript(), null)
             }

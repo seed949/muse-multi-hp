@@ -430,7 +430,7 @@ open class DiskusiActivity : Activity() {
         try {
             val raw = ThemeFile.read(this)
             if (ThemeSync.chatTint(raw)) {
-                wv.evaluateJavascript(ChatTint.applyScript(currentVariant()), null)
+                wv.evaluateJavascript(ChatTint.applyScript(ThemeSync.palette(raw)), null)
             } else {
                 wv.evaluateJavascript(ChatTint.removeScript(), null)
             }

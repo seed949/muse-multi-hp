@@ -5,12 +5,48 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** v0.18.8: lapisan warna chat mengikuti tema — aman dan idempoten. */
+/**
+ * v0.18.8 warnai chat; v0.18.9 dipersempit drastis setelah
+ * tangkapan layar Zeed: pemilih luas lama membuat blok teks pekat.
+ */
 class ChatTintTest {
 
-    @Test fun cssOnlyChangesColorsNeverHidesOrMoves() {
-        // Hanya warna: tidak ada properti yang menyembunyikan,
-        // menutupi, menggeser, atau mengubah ukuran elemen.
+    /** Pemilih di CSS: teks sebelum tiap kurung kurawal buka. */
+    private fun selectors(css: String): Set<String> =
+        css.split('{').dropLast(1).map { chunk ->
+            chunk.substringAfterLast('}').trim()
+        }.flatMap { it.split(',') }.map { it.trim() }.toSet()
+
+    @Test fun cssOnlyTouchesPageBackgroundAndFocusAccent() {
+        // Daftar putih pemilih: tidak ada pemilih yang bisa mengenai
+        // wadah pesan, gelembung, bilah samping, atau ikon — termasuk
+        // struktur bersarang seperti tangkapan layar Zeed
+        // (main > div.message > div.bubble > p, aside > button.primary).
+        AppPalette.entries.forEach { palette ->
+            listOf(palette.light, palette.darkVariant).forEach { v ->
+                val css = ChatTint.css(v)
+                assertEquals(
+                    "${palette.label} dark=${v.dark} pemilih",
+                    ChatTint.ALLOWED_SELECTORS, selectors(css),
+                )
+                val lower = css.lowercase()
+                listOf(
+                    "[class", "article", "data-message", "message",
+                    "bubble", "primary", "::selection", "aside", "nav",
+                    "button",
+                ).forEach { bad ->
+                    assertFalse(
+                        "${palette.label} dark=${v.dark} mengandung $bad",
+                        lower.contains(bad),
+                    )
+                }
+            }
+        }
+    }
+
+    @Test fun cssNeverRecolorsTextOrMessageContainers() {
+        // Tidak ada warna teks sama sekali, dan background hanya
+        // gradasi latar halaman + transparan permukaan besar.
         val forbidden = listOf(
             "display", "visibility", "opacity", "position", "z-index",
             "width", "height", "margin", "padding", "transform",
@@ -25,14 +61,21 @@ class ChatTintTest {
                         css.contains(prop),
                     )
                 }
-                assertTrue(css.contains("--multy-bg"))
+                assertFalse(
+                    "${palette.label} dark=${v.dark} warna teks",
+                    Regex("(?m)^\\s*color:").containsMatchIn(css),
+                )
+                assertEquals(
+                    "${palette.label} dark=${v.dark} jumlah background",
+                    2, css.split("background:").size - 1,
+                )
+                assertTrue(css.contains("background:transparent"))
                 assertTrue(css.contains("linear-gradient"))
             }
         }
     }
 
     @Test fun cssFollowsSelectedTheme() {
-        // Ganti tema = warna CSS ikut ganti, di 8 tema.
         val seen = mutableSetOf<String>()
         AppPalette.entries.forEach { palette ->
             val css = ChatTint.css(palette.natural())
@@ -43,53 +86,46 @@ class ChatTintTest {
         assertEquals(8, seen.size)
     }
 
-    @Test fun chatTextContrastReadableInEveryTheme() {
-        // Teks chat di atas latar, kartu (gelembung), dan chip
-        // (gelembung sendiri) >= 4,5 di semua tema x dua varian.
+    @Test fun originalTextStaysReadableOnThemedBackground() {
+        // Teks asli Muse tidak diubah: teks gelap halaman terang di
+        // atas gradasi varian terang, teks terang halaman gelap di
+        // atas gradasi varian gelap, kontras >= 4,5 semua tema.
         AppPalette.entries.forEach { palette ->
-            listOf(palette.light, palette.darkVariant).forEach { v ->
-                val surfaces = v.bgStops.toList() + v.cardStops.toList() +
-                    listOf(v.chipBg)
-                surfaces.forEach { bg ->
-                    assertTrue(
-                        "${palette.label} dark=${v.dark} teks chat",
-                        LuxuryTheme.contrastRatio(v.text, bg) >= 4.5,
-                    )
-                    assertTrue(
-                        "${palette.label} dark=${v.dark} tautan chat",
-                        LuxuryTheme.contrastRatio(v.accentText, bg) >= 4.5,
-                    )
-                }
-                v.primaryStops.forEach { bg ->
-                    assertTrue(
-                        "${palette.label} dark=${v.dark} tombol utama",
-                        LuxuryTheme.contrastRatio(0xFFFFFFFF.toInt(), bg) >= 4.5,
-                    )
-                }
+            palette.light.bgStops.forEach { bg ->
+                assertTrue(
+                    "${palette.label} teks gelap di latar terang",
+                    LuxuryTheme.contrastRatio(0xFF111111.toInt(), bg) >= 4.5,
+                )
+            }
+            palette.darkVariant.bgStops.forEach { bg ->
+                assertTrue(
+                    "${palette.label} teks terang di latar gelap",
+                    LuxuryTheme.contrastRatio(0xFFFFFFFF.toInt(), bg) >= 4.5,
+                )
             }
         }
     }
 
-    @Test fun applyScriptIsIdempotentAndGuarded() {
-        val v = AppPalette.BIRU_METALIK.light
-        val script = ChatTint.applyScript(v)
-        // Satu penanda sendiri: dipakai ulang, tidak ditumpuk.
+    @Test fun applyScriptPicksVariantFromPageAndIsGuarded() {
+        val script = ChatTint.applyScript(AppPalette.UNGU_SENJA)
+        // Kedua varian dibawa; pilihan dari latar halaman Muse,
+        // bukan tema aplikasi (kasus Zeed: tema gelap, halaman terang).
+        assertTrue(script.contains("applied-light"))
+        assertTrue(script.contains("applied-dark"))
+        assertTrue(script.contains("getComputedStyle"))
+        assertTrue(script.contains("prefers-color-scheme: dark"))
+        // Penanda lama dicabut dulu sebelum mengukur latar, jadi
+        // lapisan sendiri tidak mengacaukan deteksi dan tidak menumpuk.
         assertTrue(script.contains("getElementById('${ChatTint.STYLE_ID}')"))
-        assertTrue(script.contains("el.textContent!==css"))
-        assertEquals(
-            1,
-            script.split("createElement('style')").size - 1,
-        )
-        // Hanya muse.ai; struktur tidak dikenal berhenti bersih.
+        assertEquals(1, script.split("createElement('style')").size - 1)
         assertTrue(script.contains("h!=='muse.ai'"))
         assertTrue(script.contains("skip-structure"))
         assertTrue(script.contains("catch(e)"))
-        // Suntikan yang sama persis menghasilkan skrip yang sama.
-        assertEquals(script, ChatTint.applyScript(v))
-        // Tema lain menghasilkan warna lain lewat penanda yang sama.
-        assertFalse(
-            script == ChatTint.applyScript(AppPalette.HITAM_EMAS.darkVariant),
-        )
+        assertEquals(script, ChatTint.applyScript(AppPalette.UNGU_SENJA))
+        assertFalse(script == ChatTint.applyScript(AppPalette.HITAM_EMAS))
+        // CSS yang dibawa skrip juga hanya pemilih daftar putih.
+        assertFalse(script.lowercase().contains("[class"))
+        assertFalse(script.lowercase().contains("::selection"))
     }
 
     @Test fun removeScriptOnlyRemovesOwnMarker() {
@@ -110,7 +146,6 @@ class ChatTintTest {
     }
 
     @Test fun themeFileCarriesChatTintDefaultOff() {
-        // Format baru membawa saklar; format lama = mati.
         val on = AppThemeLogic.fileContent(
             DashboardTheme.PINK, AppPalette.MINT_SEGAR, chatTint = true,
         )
@@ -127,7 +162,6 @@ class ChatTintTest {
         assertFalse(ThemeSync.chatTint("dark|biru_metalik"))
         assertFalse(ThemeSync.chatTint("dark"))
         assertFalse(ThemeSync.chatTint(null))
-        // Pembaca lama tetap bekerja.
         assertEquals(
             true to AppPalette.HITAM_EMAS, AppThemeLogic.parseFile(off),
         )
