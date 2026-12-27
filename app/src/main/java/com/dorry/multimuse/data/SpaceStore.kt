@@ -150,6 +150,8 @@ object SpaceStore {
         wipeSpaceDataDir(context, space.slot)
         clearLastUrl(context, space.slot)
         LoginStatusStore.clear(context, space.slot)
+        // v0.18.5: kuota akun lama tidak tampil untuk sesi hasil reset.
+        SlotStateStore.clearQuotaCurrent(context, space.slot)
     }
 
     /** Simpan urutan tampil baru (v0.15 geser urutan). Slot tidak berubah. */
@@ -180,15 +182,25 @@ object SpaceStore {
 
     private fun clearLastUrl(context: Context, slot: Int) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().remove("last_url_$slot").remove("last_opened_$slot").apply()
+            .edit().remove("last_url_$slot").remove("last_opened_$slot")
+            .remove("open_count_$slot").apply()
     }
 
     /** v0.14: kapan slot ini terakhir dibuka dari dashboard (epoch ms, 0 = belum pernah).
      *  Ini BUKAN status login — aplikasi tidak tahu isi sesi WebView. */
     fun markOpened(context: Context, slot: Int) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putLong("last_opened_$slot", System.currentTimeMillis()).apply()
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putLong("last_opened_$slot", System.currentTimeMillis())
+            // v0.18.5: hitungan buka untuk urutan Favorit.
+            .putInt("open_count_$slot", prefs.getInt("open_count_$slot", 0) + 1)
+            .apply()
     }
+
+    /** v0.18.5: berapa kali slot dibuka dari dashboard/dock (0 = belum). */
+    fun openCount(context: Context, slot: Int): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getInt("open_count_$slot", 0)
 
     fun lastOpened(context: Context, slot: Int): Long =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

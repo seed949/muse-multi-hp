@@ -34,6 +34,7 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.dorry.multimuse.data.AlertPrefs
+import com.dorry.multimuse.data.AlertStateStore
 import com.dorry.multimuse.data.ApprovalStore
 import com.dorry.multimuse.data.AutoApproveStore
 import com.dorry.multimuse.data.AutoBackupStore
@@ -152,8 +153,11 @@ class MainActivity : Activity() {
                     "Slot yang tidur terbaca lagi setelah dibuka.",
                 Toast.LENGTH_LONG,
             ).show()
-            // Beri waktu probe slot hidup menulis, lalu gambar ulang.
-            findViewById<View>(R.id.root).postDelayed({ reload() }, 2500)
+            // v0.18.5: gambar ulang bertahap — slot hidup kini melihat
+            // permintaan dalam <=5 dtk, jadi cek di 3 dtk dan 8 dtk.
+            val root = findViewById<View>(R.id.root)
+            root.postDelayed({ reload() }, 3000)
+            root.postDelayed({ reload() }, 8000)
         }
         AutoBackupScheduler.schedule(this)
         setupSearch(recycler)
@@ -183,13 +187,28 @@ class MainActivity : Activity() {
         }
     }
 
+    /** v0.18.5: selama dashboard di depan, gambar ulang berkala supaya
+     *  kuota/status yang ditulis slot hidup + umur datanya bergerak
+     *  tanpa pindah layar. Berhenti saat dashboard ditinggalkan. */
+    private val dashboardRefresh = object : Runnable {
+        override fun run() {
+            reload()
+            findViewById<View>(R.id.root).postDelayed(this, 45_000)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         checkLock()
         reload()
+        val root = findViewById<View>(R.id.root)
+        root.removeCallbacks(dashboardRefresh)
+        root.postDelayed(dashboardRefresh, 45_000)
+        maybeRemindBackup()
     }
 
     override fun onPause() {
+        findViewById<View>(R.id.root).removeCallbacks(dashboardRefresh)
         // Aplikasi ditinggalkan (mis. pindah ke Space / aplikasi lain) —
         // perbarui "terakhir dipakai" supaya sesi kunci tidak kedaluwarsa
         // di tengah pemakaian.
@@ -249,16 +268,24 @@ class MainActivity : Activity() {
     }
 
     private fun filteredSpaces(): List<Space> {
+        val now = System.currentTimeMillis()
         val base = spaces.filter {
-            SpaceSearch.matches(it.name, it.label, searchQuery) &&
+            // v0.18.5: pencarian multi-kata, abaikan diakritik.
+            SpaceSearchLogic.matches(searchQuery, it.name, it.label) &&
                 DashboardSortLogic.matchesFilter(
                     loginFilter, LoginStatusStore.read(this, it.slot),
                 )
         }
         return DashboardSortLogic.sort(
             base, sortMode,
-            quotaLeft = { SlotStateStore.readQuota(this, it.slot)?.percentLeft },
+            // Kuota basi (>24 jam) tidak ikut lomba urutan.
+            quotaLeft = {
+                val q = SlotStateStore.readQuota(this, it.slot)
+                QuotaFreshnessLogic.effectivePercent(q?.percentLeft, q?.readAtMs ?: 0L, now)
+            },
             lastOpened = { SpaceStore.lastOpened(this, it.slot) },
+            openCount = { SpaceStore.openCount(this, it.slot) },
+            nowMs = now,
         )
     }
 
@@ -267,12 +294,19 @@ class MainActivity : Activity() {
         // v0.17 anti-lag: baca file keadaan SEKALI per gambar ulang,
         // bukan per kartu saat RecyclerView menggambar.
         val openedSnap = spaces.associate { it.slot to SpaceStore.lastOpened(this, it.slot) }
-        val loginSnap = spaces.associate { it.slot to LoginStatusStore.read(this, it.slot) }
+        val loginSnap = spaces.associate { it.slot to LoginStatusStore.readWithTime(this, it.slot) }
+        val expiredSnap = spaces.associate {
+            it.slot to AlertStateStore.read(this, it.slot).loginExpiredAtMs
+        }
+        val aliveSnap = aliveSlots()
         val quotaSnap = spaces.associate { it.slot to SlotStateStore.readQuota(this, it.slot) }
         val unreadSnap = spaces.associate { it.slot to SlotStateStore.readUnread(this, it.slot) }
         val historySnap = spaces.associate { it.slot to QuotaHistoryStore.read(this, it.slot) }
         adapter.lastOpened = { space -> openedSnap[space.slot] ?: 0L }
-        adapter.loginState = { space -> loginSnap[space.slot] ?: LoginState.UNKNOWN }
+        adapter.loginState = { space -> loginSnap[space.slot]?.first ?: LoginState.UNKNOWN }
+        adapter.loginCheckedAt = { space -> loginSnap[space.slot]?.second ?: 0L }
+        adapter.loginExpiredAt = { space -> expiredSnap[space.slot] ?: 0L }
+        adapter.alive = { space -> space.slot in aliveSnap }
         adapter.quota = { space -> quotaSnap[space.slot] }
         adapter.unread = { space -> unreadSnap[space.slot] ?: 0 }
         adapter.quotaHistory = { space -> historySnap[space.slot] ?: emptyList() }
@@ -348,13 +382,19 @@ class MainActivity : Activity() {
 
     /** v0.16: buka manual akun kuota terbanyak yang terbaca. */
     private fun openBestQuota() {
-        val bySlot = spaces.associate { it.slot to SlotStateStore.readQuota(this, it.slot)?.percentLeft }
+        val now = System.currentTimeMillis()
+        val bySlot = spaces.associate {
+            val q = SlotStateStore.readQuota(this, it.slot)
+            it.slot to QuotaFreshnessLogic.effectivePercent(
+                q?.percentLeft, q?.readAtMs ?: 0L, now,
+            )
+        }
         val best = QuotaLogic.bestSlot(bySlot)
         val space = spaces.firstOrNull { it.slot == best }
         if (space == null) {
             Toast.makeText(
                 this,
-                "Kuota belum terbaca di slot mana pun. Buka slotnya dulu sebentar, lalu coba lagi",
+                "Kuota segar belum terbaca di slot mana pun. Buka slotnya dulu sebentar, lalu coba lagi",
                 Toast.LENGTH_LONG,
             ).show()
             return
@@ -1163,6 +1203,12 @@ class MainActivity : Activity() {
             "auto_backup" -> if (AutoBackupStore.enabled(this) &&
                 AutoBackupStore.folderUri(this) != null
             ) "Aktif" else "Mati"
+            // v0.18.5: kapan terakhir dicadangkan terlihat di menu.
+            "backup" -> {
+                val last = AutoBackupStore.lastBackupMs(this)
+                if (last <= 0L) "Belum pernah"
+                else DashboardLogic.relativeLabel(last, System.currentTimeMillis())
+            }
             "task_panel" -> MenuLogic.taskStateLabel(waiting)
             "auto_approve" ->
                 if (AutoApproveStore.state(this).masterOn) "Aktif" else "Mati"
@@ -1198,7 +1244,29 @@ class MainActivity : Activity() {
         }
 
         val openGroup = MenuLogic.defaultOpenGroup(waiting)
-        MenuLogic.folders.forEach { folder ->
+        // v0.18.5: folder akordeon — satu terbuka, buka-tutup beranimasi
+        // halus (fade+geser 180ms, chevron berputar), bukan lompat seketika.
+        val folderBodies = mutableListOf<LinearLayout>()
+        val folderChevrons = mutableListOf<TextView>()
+        val folderPainters = mutableListOf<() -> Unit>()
+        var openFolderIndex = MenuLogic.folders.indexOfFirst { it.name == openGroup }
+        fun setFolderOpen(index: Int, open: Boolean, animate: Boolean) {
+            val body = folderBodies[index]
+            if (open) {
+                body.visibility = View.VISIBLE
+                if (animate) {
+                    body.alpha = 0f
+                    body.translationY = -dp(8).toFloat()
+                    body.animate().alpha(1f).translationY(0f).setDuration(180).start()
+                }
+            } else {
+                body.visibility = View.GONE
+            }
+            folderChevrons[index].animate()
+                .rotation(if (open) 90f else 0f).setDuration(180).start()
+            folderPainters[index]()
+        }
+        MenuLogic.folders.forEachIndexed { folderIndex, folder ->
             val groupEntries = MenuLogic.entriesIn(folder.name)
             // Isi folder: baris entri menjorok ke dalam.
             val body = LinearLayout(this).apply {
@@ -1362,9 +1430,10 @@ class MainActivity : Activity() {
                 setTextColor(PanelUi.mutedColor(dark))
                 setPadding(dp(8), 0, 0, 0)
             }
+            chevron.text = "▸"
+            chevron.rotation = if (folderIndex == openFolderIndex) 90f else 0f
             fun paintFolder() {
                 val open = body.visibility == View.VISIBLE
-                chevron.text = if (open) "▾" else "▸"
                 header.contentDescription =
                     (if (open) "Tutup folder " else "Buka folder ") +
                         folder.name + ", " + groupEntries.size + " alat"
@@ -1372,10 +1441,16 @@ class MainActivity : Activity() {
             paintFolder()
             header.addView(chevron)
             rippleOn(header)
+            folderBodies.add(body)
+            folderChevrons.add(chevron)
+            folderPainters.add { paintFolder() }
             header.setOnClickListener {
-                body.visibility =
-                    if (body.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-                paintFolder()
+                val next = MenuAccordionLogic.nextOpenGroup(openFolderIndex, folderIndex)
+                if (openFolderIndex >= 0 && openFolderIndex != next) {
+                    setFolderOpen(openFolderIndex, open = false, animate = true)
+                }
+                openFolderIndex = next
+                if (next >= 0) setFolderOpen(next, open = true, animate = true)
             }
             list.addView(header)
             list.addView(body)
@@ -1984,8 +2059,11 @@ class MainActivity : Activity() {
     // mengganti daftar Space; folder data WebView dan kunci PIN tidak
     // disentuh (lihat SpaceBackup.kt).
 
-    /** Penjelasan isi file dulu — supaya Seed tahu file ini aman dibagikan. */
+    /** Penjelasan isi file dulu — supaya Seed tahu isi cadangannya. */
     private var backupIncludeProxy: Boolean = false
+    /** v0.18.5: kata sandi cadangan terenkripsi (null = polos). Hanya di
+     *  memori selama memilih lokasi simpan, tidak pernah disimpan. */
+    private var backupPassword: CharArray? = null
 
     private fun showBackupInfo() {
         if (spaces.isEmpty()) {
@@ -1996,27 +2074,84 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(16), dp(24), dp(8))
         }
-        val info = TextView(this).apply {
+        container.addView(TextView(this).apply {
             text = "File backup berisi nama, label, urutan, alamat web, warna, dan ikon " +
                 "tiap Space — TIDAK berisi cookie, password akun, atau sesi login.\n\n" +
                 "Setelah restore di HP lain, Space harus login lagi."
             textSize = 14f
-        }
-        val check = CheckBox(this).apply {
+        })
+        val proxyCheck = CheckBox(this).apply {
             text = "Sertakan proxy slot (file jadi berisi sandi proxy — jaga seperti rahasia)"
             isChecked = false
         }
-        container.addView(info)
-        container.addView(check)
-        AlertDialog.Builder(this)
+        val encryptCheck = CheckBox(this).apply {
+            text = "Kunci file dengan kata sandi (terenkripsi)"
+            isChecked = false
+        }
+        val passwordInput = EditText(this).apply {
+            hint = "Kata sandi cadangan (minimal 8 karakter)"
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_VARIATION_PASSWORD
+            visibility = View.GONE
+        }
+        val passwordConfirm = EditText(this).apply {
+            hint = "Ulangi kata sandi"
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_VARIATION_PASSWORD
+            visibility = View.GONE
+        }
+        encryptCheck.setOnCheckedChangeListener { _, on ->
+            passwordInput.visibility = if (on) View.VISIBLE else View.GONE
+            passwordConfirm.visibility = if (on) View.VISIBLE else View.GONE
+        }
+        // Proxy = satu-satunya isi rahasia: mencentangnya menyalakan
+        // enkripsi otomatis (Seed tetap bisa mematikannya sendiri).
+        proxyCheck.setOnCheckedChangeListener { _, on ->
+            if (on) encryptCheck.isChecked = true
+        }
+        container.addView(proxyCheck)
+        container.addView(encryptCheck)
+        container.addView(passwordInput)
+        container.addView(passwordConfirm)
+        container.addView(TextView(this).apply {
+            text = "Kata sandi lupa = file tidak bisa dipulihkan, tidak ada jalan pintas."
+            textSize = 12f
+        })
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Backup Space")
-            .setView(container)
-            .setPositiveButton("Pilih lokasi simpan") { _, _ ->
-                backupIncludeProxy = check.isChecked
-                launchBackupCreator()
-            }
+            .setView(ScrollView(this).apply { addView(container) })
+            .setPositiveButton("Pilih lokasi simpan", null)
             .setNegativeButton("Batal", null)
-            .show()
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (encryptCheck.isChecked) {
+                    val pw = passwordInput.text.toString()
+                    when {
+                        pw.length < 8 -> Toast.makeText(
+                            this, "Kata sandi minimal 8 karakter",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                        pw != passwordConfirm.text.toString() -> Toast.makeText(
+                            this, "Kata sandi ulangan tidak sama",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                        else -> {
+                            backupIncludeProxy = proxyCheck.isChecked
+                            backupPassword = pw.toCharArray()
+                            dialog.dismiss()
+                            launchBackupCreator()
+                        }
+                    }
+                } else {
+                    backupIncludeProxy = proxyCheck.isChecked
+                    backupPassword = null
+                    dialog.dismiss()
+                    launchBackupCreator()
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun launchBackupCreator() {
@@ -2028,25 +2163,58 @@ class MainActivity : Activity() {
         try {
             startActivityForResult(intent, REQ_CREATE_BACKUP)
         } catch (e: ActivityNotFoundException) {
+            backupPassword?.fill('\u0000')
+            backupPassword = null
             Toast.makeText(this, "Tidak ada pemilih file di HP ini", Toast.LENGTH_LONG).show()
         }
     }
 
     private fun writeBackupFile(uri: Uri) {
-        try {
-            val json = SpaceBackup.buildJson(this, includeProxy = backupIncludeProxy)
-            contentResolver.openOutputStream(uri)?.use { out ->
-                out.write(json.toString(2).toByteArray(Charsets.UTF_8))
-            } ?: run {
-                Toast.makeText(this, "Gagal menulis file backup", Toast.LENGTH_LONG).show()
-                return
+        val password = backupPassword
+        backupPassword = null
+        // Enkripsi (PBKDF2 600 ribu putaran) di thread latar, bukan UI.
+        Thread {
+            try {
+                val json = SpaceBackup.buildJson(
+                    this, includeProxy = backupIncludeProxy,
+                ).toString(2)
+                val text = if (password != null) {
+                    SpaceBackup.buildEncryptedJson(json, password)
+                } else {
+                    json
+                }
+                val written = contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(text.toByteArray(Charsets.UTF_8))
+                    true
+                } ?: false
+                runOnUiThread {
+                    if (written) {
+                        AutoBackupStore.setLastBackupMs(
+                            this, System.currentTimeMillis(),
+                        )
+                        Toast.makeText(
+                            this,
+                            "Backup tersimpan (${spaces.size} Space)" +
+                                if (password != null) " — terenkripsi kata sandi" else "",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    } else {
+                        Toast.makeText(
+                            this, "Gagal menulis file backup", Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(
+                        this, "Gagal menyimpan backup: ${e.message}",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            } finally {
+                password?.fill('\u0000')
             }
-            Toast.makeText(
-                this, "Backup tersimpan (${spaces.size} Space)", Toast.LENGTH_LONG,
-            ).show()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Gagal menyimpan backup: ${e.message}", Toast.LENGTH_LONG).show()
-        }
+        }.start()
     }
 
     private fun launchRestorePicker() {
@@ -2062,15 +2230,84 @@ class MainActivity : Activity() {
     }
 
     private fun readBackupFile(uri: Uri) {
-        val text = try {
-            contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+        // Batas ukuran: file cadangan sah itu kecil; file raksasa ditolak
+        // sebelum dibaca seluruhnya ke memori.
+        val bytes = try {
+            contentResolver.openInputStream(uri)?.use { input ->
+                val buf = ByteArray(2 * 1024 * 1024 + 1)
+                var total = 0
+                while (true) {
+                    val n = input.read(buf, total, buf.size - total)
+                    if (n < 0) break
+                    total += n
+                    if (total >= buf.size) break
+                }
+                if (total >= buf.size) null else buf.copyOf(total)
+            }
         } catch (e: Exception) {
             null
         }
-        if (text == null) {
-            Toast.makeText(this, "Gagal membaca file", Toast.LENGTH_LONG).show()
+        if (bytes == null) {
+            Toast.makeText(
+                this, "File tidak bisa dibaca atau terlalu besar untuk cadangan",
+                Toast.LENGTH_LONG,
+            ).show()
             return
         }
+        handleBackupText(bytes.toString(Charsets.UTF_8))
+    }
+
+    /** Jalur bersama pulihkan: file polos lama maupun terenkripsi v3. */
+    private fun handleBackupText(text: String) {
+        if (SpaceBackup.isEncrypted(text)) {
+            showBackupPasswordDialog(text)
+            return
+        }
+        parseAndConfirmRestore(text)
+    }
+
+    private fun showBackupPasswordDialog(encryptedText: String) {
+        val input = EditText(this).apply {
+            hint = "Kata sandi cadangan"
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), dp(8))
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Cadangan terenkripsi")
+            .setMessage("File ini dikunci kata sandi. Masukkan kata sandinya untuk memulihkan.")
+            .setView(container)
+            .setPositiveButton("Buka") { _, _ ->
+                val password = input.text.toString().toCharArray()
+                Thread {
+                    try {
+                        val plain = SpaceBackup.decryptToJsonText(
+                            encryptedText, password,
+                        )
+                        runOnUiThread { parseAndConfirmRestore(plain) }
+                    } catch (e: SpaceBackup.BackupException) {
+                        runOnUiThread {
+                            Toast.makeText(
+                                this, e.message ?: "Kata sandi salah",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                            // Salah kata sandi: coba lagi tanpa pilih file ulang.
+                            showBackupPasswordDialog(encryptedText)
+                        }
+                    } finally {
+                        password.fill('\u0000')
+                    }
+                }.start()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun parseAndConfirmRestore(text: String) {
         val restored: List<Space>
         try {
             restored = SpaceBackup.parse(text)
@@ -2078,6 +2315,17 @@ class MainActivity : Activity() {
             AlertDialog.Builder(this)
                 .setTitle("File backup tidak valid")
                 .setMessage(e.message ?: "File tidak bisa dipulihkan.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+        if (restored.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("File backup kosong")
+                .setMessage(
+                    "File ini tidak berisi Space, jadi tidak ada yang " +
+                        "dipulihkan. Daftar Space sekarang tidak diubah.",
+                )
                 .setPositiveButton("OK", null)
                 .show()
             return
@@ -2095,13 +2343,25 @@ class MainActivity : Activity() {
                     "Sesi login TIDAK ikut dibackup — Space yang slotnya baru harus login lagi.\n\n" +
                     "Catatan: Space yang slotnya sama dengan Space yang sekarang tetap login " +
                     "seperti sekarang (sesi tersimpan per slot). Kalau backup ini dari akun " +
-                    "yang berbeda, pakai \"Reset data login\" setelah restore.",
+                    "yang berbeda, pakai \"Reset data login\" setelah restore.\n\n" +
+                    "Keadaan sekarang disimpan dulu sebagai jaring pengaman " +
+                    "sebelum diganti.",
             )
             .setPositiveButton("Pulihkan") { _, _ ->
+                // Jaring pengaman: keadaan sekarang sebelum diganti.
+                try {
+                    java.io.File(filesDir, "before-restore.json").writeText(
+                        SpaceBackup.buildJson(this, includeProxy = true).toString(2),
+                    )
+                } catch (e: Exception) { /* jaring gagal tidak membatalkan restore */ }
                 SpaceStore.save(this, restored)
-                // Proxy hanya ada di file bila Seed dulu mencentang sertakan.
-                SpaceBackup.lastParsedProxies.forEach { (slot, proxy) ->
-                    ProxyStore.save(this, slot, proxy)
+                // Proxy dari file diterapkan; proxy slot yang tidak ada
+                // di file dibersihkan supaya tidak menempel ke Space baru.
+                val restoredSlots = restored.map { it.slot }.toSet()
+                for (slot in 1..SpaceStore.MAX_SPACES) {
+                    val proxy = SpaceBackup.lastParsedProxies[slot]
+                    if (proxy != null) ProxyStore.save(this, slot, proxy)
+                    else if (slot in restoredSlots) ProxyStore.clear(this, slot)
                 }
                 reload()
                 Toast.makeText(
@@ -2112,6 +2372,115 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Batal", null)
             .show()
+    }
+
+    /**
+     * v0.18.5 pengingat cadangan: muncul di dashboard (setelah gerbang
+     * kunci) bila cadangan sudah lama/tidak pernah, sesuai
+     * BackupReminderLogic. "Nanti" menunda 7 hari.
+     */
+    private var backupReminderShown = false
+
+    private fun maybeRemindBackup() {
+        if (backupReminderShown) return
+        if (LockStore.needsLock(this)) return
+        val now = System.currentTimeMillis()
+        val should = BackupReminderLogic.shouldRemind(
+            lastBackupMs = AutoBackupStore.lastBackupMs(this),
+            firstSeenMs = AutoBackupStore.firstSeenMs(this),
+            autoEnabled = AutoBackupStore.enabled(this) &&
+                AutoBackupStore.folderUri(this) != null,
+            snoozeUntilMs = AutoBackupStore.reminderSnoozeUntilMs(this),
+            nowMs = now,
+            spaceCount = spaces.size,
+        )
+        if (!should) return
+        backupReminderShown = true
+        val last = AutoBackupStore.lastBackupMs(this)
+        val message = if (last <= 0L) {
+            "Space-mu belum pernah dicadangkan. Kalau HP hilang atau " +
+                "aplikasi terhapus, daftar Space dan labelnya ikut hilang " +
+                "(login tetap harus ulang di HP baru)."
+        } else {
+            "Cadangan terakhir ${DashboardLogic.relativeLabel(last, now)}. " +
+                "Cadangan baru menjaga daftar Space tetap mutakhir."
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Cadangkan Space?")
+            .setMessage(message)
+            .setPositiveButton("Backup sekarang") { _, _ -> showBackupInfo() }
+            .setNeutralButton("Backup otomatis") { _, _ -> showAutoBackupDialog() }
+            .setNegativeButton("Nanti 7 hari") { _, _ ->
+                AutoBackupStore.setReminderSnoozeUntilMs(
+                    this, now + 7 * 24 * 60 * 60_000L,
+                )
+            }
+            .show()
+    }
+
+    /** v0.18.5: pulihkan cadangan otomatis terakhir, satu ketuk dari
+     *  dialog backup otomatis (konfirmasi ringkasan tetap tampil). */
+    private fun restoreLatestAutoBackup() {
+        val tree = AutoBackupStore.folderUri(this)
+        if (tree == null) {
+            Toast.makeText(
+                this, "Folder backup otomatis belum dipilih", Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+        Thread {
+            val text = try {
+                val treeDocId = android.provider.DocumentsContract
+                    .getTreeDocumentId(tree)
+                val childrenUri = android.provider.DocumentsContract
+                    .buildChildDocumentsUriUsingTree(tree, treeDocId)
+                var bestName: String? = null
+                var bestId: String? = null
+                contentResolver.query(
+                    childrenUri,
+                    arrayOf(
+                        android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                        android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    ),
+                    null, null, null,
+                )?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getString(0) ?: continue
+                        val display = cursor.getString(1) ?: continue
+                        if (display.startsWith(AutoBackupLogic.FILE_PREFIX) &&
+                            display.endsWith(".json") &&
+                            (bestName == null || display > bestName!!)
+                        ) {
+                            bestName = display
+                            bestId = id
+                        }
+                    }
+                }
+                val id = bestId
+                if (id == null) {
+                    null
+                } else {
+                    val docUri = android.provider.DocumentsContract
+                        .buildDocumentUriUsingTree(tree, id)
+                    contentResolver.openInputStream(docUri)?.use {
+                        it.readBytes().toString(Charsets.UTF_8)
+                    }
+                }
+            } catch (e: Exception) {
+                null
+            }
+            runOnUiThread {
+                if (text == null) {
+                    Toast.makeText(
+                        this,
+                        "Cadangan otomatis tidak ditemukan di folder itu",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                } else {
+                    handleBackupText(text)
+                }
+            }
+        }.start()
     }
 
     // ================= Kunci aplikasi (v2: PIN / biometrik) =================
@@ -2432,7 +2801,13 @@ class MainActivity : Activity() {
                     enabled -> "aktif. Terakhir: $lastText."
                     else -> "folder sudah dipilih, fitur mati."
                 } +
-                "\nCatatan: jam jalan bisa bergeser oleh penghemat baterai HP."
+                "\nCatatan: jam jalan bisa bergeser oleh penghemat baterai HP." +
+                // v0.18.5: kegagalan terakhir terlihat, tidak diam saja.
+                (AutoBackupStore.lastError(this@MainActivity)?.let {
+                    "\n\n⚠ Kegagalan terakhir: $it"
+                } ?: "") +
+                "\nCatatan: file otomatis tidak terenkripsi; bila proxy " +
+                "disertakan, sandi proxy tersimpan polos di folder tujuan."
             textSize = 14f
         })
         val proxyCheck = CheckBox(this).apply {
@@ -2467,6 +2842,12 @@ class MainActivity : Activity() {
                 AutoBackupScheduler.schedule(this)
                 Toast.makeText(this, "Backup otomatis aktif (harian)", Toast.LENGTH_LONG).show()
                 reload()
+            }
+        }
+        if (folder != null) {
+            // v0.18.5: pulihkan cadangan otomatis terakhir satu ketuk.
+            actionButton("Pulihkan cadangan otomatis terakhir") {
+                restoreLatestAutoBackup()
             }
         }
         if (enabled) {

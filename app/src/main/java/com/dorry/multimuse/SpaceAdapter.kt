@@ -30,6 +30,11 @@ class SpaceAdapter(
     var mutedColor: Int = 0xFF5F7268.toInt()
     var lastOpened: (Space) -> Long = { 0L }
     var loginState: (Space) -> LoginState = { LoginState.UNKNOWN }
+    /** v0.18.5: kapan status login terakhir dicek; kapan sesi tercatat
+     *  kedaluwarsa (transisi nyata); proses slot hidup atau tidur. */
+    var loginCheckedAt: (Space) -> Long = { 0L }
+    var loginExpiredAt: (Space) -> Long = { 0L }
+    var alive: (Space) -> Boolean = { false }
     /** v0.16: kuota terbaca + badge balasan baru per slot. */
     var quota: (Space) -> QuotaInfo? = { null }
     /** v0.17: riwayat kuota untuk grafik kecil di kartu. */
@@ -48,6 +53,7 @@ class SpaceAdapter(
         val url: TextView = view.findViewById(R.id.space_url)
         val drag: TextView = view.findViewById(R.id.space_drag)
         val chevron: TextView = view.findViewById(R.id.space_chevron)
+        val strip: View = view.findViewById(R.id.space_strip)
         val sparkline: SparklineView = view.findViewById(R.id.space_sparkline)
     }
 
@@ -92,28 +98,63 @@ class SpaceAdapter(
         } else {
             "belum pernah dibuka"
         }
-        val dot = when (loginState(space)) {
-            LoginState.LOGGED_IN -> "🟢"
-            LoginState.LOGGED_OUT -> "⚪"
-            LoginState.UNKNOWN -> "◌"
+        // v0.18.5: strip warna slot di tepi kartu untuk pindai cepat.
+        holder.strip.setBackgroundColor(space.color)
+        val now = System.currentTimeMillis()
+        val state = loginState(space)
+        val expiredAt = loginExpiredAt(space)
+        val dot = when {
+            state == LoginState.LOGGED_IN -> "🟢"
+            expiredAt > 0L && state == LoginState.LOGGED_OUT -> "🔴"
+            state == LoginState.LOGGED_OUT -> "⚪"
+            else -> "◌"
         }
-        // v0.18.3: dua baris pendek supaya tidak terpotong di tengah
-        // kata ("terakhi…"): baris 1 status+slot+label, baris 2
-        // terakhir dibuka + kuota.
+        // Baris 1: status sesi jujur + umur cek + hidup/tidur + slot + label.
+        val checkedAt = loginCheckedAt(space)
+        val statusLabel = when {
+            expiredAt > 0L && state == LoginState.LOGGED_OUT ->
+                "Sesi kedaluwarsa ${DashboardLogic.relativeLabel(expiredAt, now)}"
+            state == LoginState.UNKNOWN -> "Login belum dicek"
+            else -> LoginStatus.label(state) +
+                if (checkedAt > 0L) {
+                    " · dicek ${DashboardLogic.relativeLabel(checkedAt, now)}"
+                } else {
+                    ""
+                }
+        }
         val labelPart = if (space.label.isNotEmpty()) " • ${space.label}" else ""
-        holder.status.text =
-            "$dot ${LoginStatus.label(loginState(space))} • Slot ${space.slot}$labelPart"
+        holder.status.text = "$dot $statusLabel • " +
+            (if (alive(space)) "hidup" else "tidur") +
+            " • Slot ${space.slot}$labelPart"
+        // Baris 2: terakhir dibuka + kuota dengan umur baca; kuota
+        // rendah/basi diberi tanda dan warna peringatan.
         val badge = BadgeLogic.label(unread(space))
+        val q = quota(space)
+        val freshness = QuotaFreshnessLogic.freshness(q?.readAtMs ?: 0L, now)
+        val quotaText = if (q == null) {
+            QuotaLogic.label(null)
+        } else {
+            val warn = if (freshness == QuotaFreshnessLogic.Freshness.STALE) "⚠ " else ""
+            warn + QuotaLogic.label(q) +
+                " · " + QuotaFreshnessLogic.ageLabel(q.readAtMs, now)
+        }
         holder.url.text = openedLabel.replaceFirstChar { it.uppercase() } +
-            " • " + QuotaLogic.label(quota(space)) +
+            " • " + quotaText +
             (if (badge.isNotEmpty()) "  $badge" else "")
+        val lowQuota = q != null && q.percentLeft < AlertLogic.LOW_QUOTA_PERCENT
+        holder.url.setTextColor(
+            when {
+                lowQuota -> 0xFFC62828.toInt()
+                freshness == QuotaFreshnessLogic.Freshness.STALE -> 0xFFB26A00.toInt()
+                else -> mutedColor
+            },
+        )
         val history = quotaHistory(space)
         holder.sparkline.points = history
         holder.sparkline.lineColor = space.color
         holder.sparkline.visibility =
             if (history.size >= 2) View.VISIBLE else View.GONE
         holder.status.setTextColor(mutedColor)
-        holder.url.setTextColor(mutedColor)
         holder.chevron.setTextColor(mutedColor)
         holder.drag.setTextColor(mutedColor)
         // v0.16.9: tahan di mana pun pada kartu harus memunculkan menu.

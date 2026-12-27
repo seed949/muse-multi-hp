@@ -94,6 +94,15 @@ object LoginStatusStore {
         return LoginStatus.parseStored(raw.substringBefore(' '))
     }
 
+    /** v0.18.5: keadaan + kapan terakhir dicek proses slot (0 = belum pernah). */
+    fun readWithTime(context: Context, slot: Int): Pair<LoginState, Long> {
+        val raw = SharedFiles.read(context, name(slot))?.trim()
+            ?: return LoginState.UNKNOWN to 0L
+        val parts = raw.split(' ')
+        return LoginStatus.parseStored(parts[0]) to
+            (parts.getOrNull(1)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L)
+    }
+
     fun clear(context: Context, slot: Int) = SharedFiles.delete(context, name(slot))
 }
 
@@ -212,6 +221,11 @@ object SlotStateStore {
 
     fun readQuota(context: Context, slot: Int): com.dorry.multimuse.QuotaInfo? =
         com.dorry.multimuse.QuotaLogic.deserialize(SharedFiles.read(context, "quota_$slot.txt"))
+
+    /** v0.18.5: hapus kuota berjalan saja (riwayat dipertahankan) —
+     *  dipakai saat sesi keluar/reset supaya % akun lama tidak tampil. */
+    fun clearQuotaCurrent(context: Context, slot: Int) =
+        SharedFiles.delete(context, "quota_$slot.txt")
 
     fun writeTasks(context: Context, slot: Int, t: com.dorry.multimuse.TaskCounts) =
         SharedFiles.write(
@@ -356,6 +370,45 @@ object AutoBackupStore {
     fun setLastRunMs(context: Context, ms: Long) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putLong("last_run_ms", ms).apply()
+    }
+
+    // v0.18.5: sinyal pengingat cadangan. last_backup_ms = sukses manual
+    // MAUPUN otomatis (terpisah dari last_run_ms agar jadwal otomatis
+    // tidak bergeser); first_seen_ms = pertama kali dashboard dibuka
+    // versi ini; snooze = "Nanti" pengingat; last_error = kegagalan
+    // otomatis terakhir supaya terlihat, tidak diam saja.
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun lastBackupMs(context: Context): Long = prefs(context).getLong("last_backup_ms", 0L)
+
+    fun setLastBackupMs(context: Context, ms: Long) {
+        prefs(context).edit().putLong("last_backup_ms", ms).apply()
+    }
+
+    fun firstSeenMs(context: Context): Long {
+        val existing = prefs(context).getLong("first_seen_ms", 0L)
+        if (existing > 0L) return existing
+        val now = System.currentTimeMillis()
+        prefs(context).edit().putLong("first_seen_ms", now).apply()
+        return now
+    }
+
+    fun reminderSnoozeUntilMs(context: Context): Long =
+        prefs(context).getLong("reminder_snooze_until_ms", 0L)
+
+    fun setReminderSnoozeUntilMs(context: Context, ms: Long) {
+        prefs(context).edit().putLong("reminder_snooze_until_ms", ms).apply()
+    }
+
+    fun lastError(context: Context): String? =
+        prefs(context).getString("last_error", null)?.takeIf { it.isNotBlank() }
+
+    fun setLastError(context: Context, error: String?) {
+        val e = prefs(context).edit()
+        if (error.isNullOrBlank()) e.remove("last_error")
+        else e.putString("last_error", error)
+        e.apply()
     }
 }
 

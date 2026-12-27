@@ -167,6 +167,66 @@ object SpaceBackup {
     var lastParsedProxies: Map<Int, com.dorry.multimuse.ProxyConf> = emptyMap()
         private set
 
+    // ===== v0.18.5: cadangan terenkripsi kata sandi (opsional) =====
+    // Amplop JSON luar tetap .json supaya pemilih file & rotasi cadangan
+    // otomatis tidak berubah; isi dalamnya persis JSON v2 di atas,
+    // terenkripsi AES-256-GCM dengan kunci turunan kata sandi
+    // (BackupCrypto). Cadangan polos lama tetap bisa dipulihkan.
+    const val ENCRYPTED_MAGIC = "MULTYSEED-ENC-BACKUP"
+
+    /** Bangun teks file cadangan terenkripsi dari JSON v2 [plainJson]. */
+    fun buildEncryptedJson(plainJson: String, password: CharArray): String {
+        val payload = BackupCrypto.encrypt(
+            plainJson.toByteArray(Charsets.UTF_8), password,
+        )
+        return JSONObject().apply {
+            put("magic", ENCRYPTED_MAGIC)
+            put("app", BACKUP_APP)
+            put("version", 3)
+            put("encrypted", true)
+            put(
+                "payload",
+                android.util.Base64.encodeToString(
+                    payload, android.util.Base64.NO_WRAP,
+                ),
+            )
+        }.toString(2)
+    }
+
+    /** True bila teks file adalah amplop terenkripsi v3. */
+    fun isEncrypted(text: String): Boolean = try {
+        val root = JSONObject(text)
+        root.optString("magic") == ENCRYPTED_MAGIC &&
+            root.optBoolean("encrypted", false)
+    } catch (e: Exception) {
+        false
+    }
+
+    /**
+     * Buka amplop terenkripsi jadi teks JSON v2. Kata sandi salah /
+     * file rusak -> BackupException berpesan jelas, tidak ada yang diubah.
+     */
+    @Throws(BackupException::class)
+    fun decryptToJsonText(text: String, password: CharArray): String {
+        val payload = try {
+            android.util.Base64.decode(
+                JSONObject(text).optString("payload", ""),
+                android.util.Base64.NO_WRAP,
+            )
+        } catch (e: Exception) {
+            throw BackupException("File cadangan terenkripsi tidak bisa dibaca.")
+        }
+        if (payload.isEmpty() || !BackupCrypto.isEncryptedPayload(payload)) {
+            throw BackupException("File cadangan terenkripsi tidak bisa dibaca.")
+        }
+        val plain = try {
+            BackupCrypto.decrypt(payload, password)
+        } catch (e: Exception) {
+            throw BackupException("Kata sandi salah atau file cadangan rusak.")
+        }
+        return String(plain, Charsets.UTF_8)
+    }
+
     /** Ringkasan daftar Space untuk dialog konfirmasi restore. */
     fun summary(spaces: List<Space>): String {
         if (spaces.isEmpty()) return "File backup kosong — tidak ada Space untuk dipulihkan."

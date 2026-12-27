@@ -170,9 +170,42 @@ open class SpaceActivity : Activity() {
         override fun run() {
             checkApprovalAction()
             maybeAutoApprove()
-            approvalHandler.postDelayed(this, 5_000L)
+            // v0.18.5: segarkan kuota terasa seketika, tidak menunggu 60 dtk.
+            checkQuotaRefreshRequest()
+            approvalHandler.postDelayed(this, approvalPollIntervalMs())
         }
     }
+
+    /**
+     * v0.18.5 (hemat baterai/CPU): jeda polling persetujuan berikutnya.
+     * Cepat (5 detik, perilaku lama) saat Space tampil di depan, ada
+     * kartu persetujuan menunggu, atau auto-approve sedang aktif —
+     * tiga keadaan yang butuh reaksi cepat. Lambat (30 detik) hanya
+     * saat Space di latar dan diam: tidak ada yang menunggu dan
+     * auto-approve mati, jadi polling 5 detik hanya membuang CPU
+     * tiap slot yang hidup di latar. Isi ceknya tidak berubah, hanya
+     * jedanya. Gagal membaca keadaan = tetap cepat (perilaku lama),
+     * tidak pernah diam-diam melambat saat ragu.
+     */
+    private fun approvalPollIntervalMs(): Long {
+        if (isForeground) return APPROVAL_POLL_FAST_MS
+        val waiting = try {
+            ApprovalStore.readCards(this, slot).isNotEmpty()
+        } catch (e: Exception) {
+            true
+        }
+        if (waiting) return APPROVAL_POLL_FAST_MS
+        val autoActive = try {
+            AutoApproveLogic.isActive(
+                AutoApproveStore.state(this), slot,
+                System.currentTimeMillis(),
+            )
+        } catch (e: Exception) {
+            true
+        }
+        return if (autoActive) APPROVAL_POLL_FAST_MS else APPROVAL_POLL_SLOW_MS
+    }
+
     /** v0.18: id kartu yang baru diklik otomatis (anti klik ganda). */
     private var autoClickedAtById: Map<String, Long> = emptyMap()
     private val notifChecker = object : Runnable {
@@ -190,6 +223,12 @@ open class SpaceActivity : Activity() {
 
         /** Jeda cek berkala indikator di DOM (60 detik — ringan, bukan polling server). */
         private const val NOTIF_CHECK_INTERVAL_MS = 60_000L
+
+        /** v0.18.5: jeda polling persetujuan saat aktif/menunggu (perilaku lama). */
+        private const val APPROVAL_POLL_FAST_MS = 5_000L
+
+        /** v0.18.5: jeda polling persetujuan saat di latar dan diam. */
+        private const val APPROVAL_POLL_SLOW_MS = 30_000L
 
         /** Slot biasa di latar lebih lama dari ini ditidurkan. */
         private const val SLEEP_AFTER_MS = 5 * 60_000L
@@ -422,7 +461,7 @@ open class SpaceActivity : Activity() {
         // Notifikasi per Space (v2): mulai cek berkala indikator di DOM.
         // Berhenti di onDestroy; tidak ada service yang jalan terus.
         notifHandler.postDelayed(notifChecker, NOTIF_CHECK_INTERVAL_MS)
-        approvalHandler.postDelayed(approvalChecker, 5_000L)
+        approvalHandler.postDelayed(approvalChecker, APPROVAL_POLL_FAST_MS)
     }
 
     /**
@@ -450,6 +489,10 @@ open class SpaceActivity : Activity() {
         super.onResume()
         isForeground = true
         sleepHandler.removeCallbacks(sleepRunnable)
+        // v0.18.5: kembali ke depan = polling persetujuan langsung
+        // cepat lagi, tidak menunggu sisa jeda lambat 30 detik.
+        approvalHandler.removeCallbacks(approvalChecker)
+        approvalHandler.postDelayed(approvalChecker, APPROVAL_POLL_FAST_MS)
         // Proxy/tema bisa diganti dari dashboard selagi slot ini hidup.
         val freshProxy = ProxyStore.load(this, slot)
         if (ProxyLogic.serializeOrEmpty(freshProxy) != appliedProxyKey && ::webView.isInitialized) {
@@ -514,6 +557,12 @@ open class SpaceActivity : Activity() {
 
     /** Semua pengaturan + client WebView (dipakai tiap kali WebView dibuat). */
     private fun setupWebView(wv: WebView) {
+        // v0.18.5 (kecepatan): proses render slot yang tampil dianggap
+        // penting supaya tidak gampang diturunkan/dimatikan sistem
+        // saat RAM sempit; prioritas dilepas saat WebView tidak
+        // terlihat (waivedWhenNotVisible) supaya slot latar tidak
+        // menahan RAM/CPU. API 26+, minSdk 28 jadi selalu tersedia.
+        wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
         wv.settings.javaScriptEnabled = true
         wv.settings.domStorageEnabled = true
         // v0.17: cache bawaan WebView dipakai apa adanya supaya pindah
@@ -958,8 +1007,22 @@ open class SpaceActivity : Activity() {
             // v0.17 peringatan dini: login kedaluwarsa (transisi saja).
             val alertState = AlertStateStore.read(this, slot)
             val (fire, next) = AlertLogic.loginExpired(alertState, state)
-            AlertStateStore.write(this, slot, next)
-            if (fire && AlertPrefs.enabled(this) && ::space.isInitialized) {
+            // v0.18.5: catatan transisi (loginExpiredAtMs) selalu disimpan
+            // untuk tanda dashboard, tapi keadaan anti-spam hanya maju
+            // bila notifikasi benar-benar bisa tampil — saklar mati /
+            // izin ditolak tidak lagi menelan peringatan selamanya.
+            val canNotify = AlertPrefs.enabled(this) &&
+                SpaceNotifier.areNotificationsEnabled(this)
+            AlertStateStore.write(
+                this, slot,
+                if (fire && !canNotify) next.copy(loginState = alertState.loginState)
+                else next,
+            )
+            if (fire) {
+                // Kuota akun yang baru keluar tidak tampil lagi.
+                SlotStateStore.clearQuotaCurrent(this, slot)
+            }
+            if (fire && canNotify && ::space.isInitialized) {
                 SpaceNotifier.notifyAlert(
                     this, space,
                     "Login ${space.name} kedaluwarsa",
@@ -1124,19 +1187,28 @@ open class SpaceActivity : Activity() {
         maybeNotify()
     }
 
-    /** Cek berkala (60 detik): hitung indikator generik di DOM. */
-    private fun checkBadges() {
-        if (!::webView.isInitialized) return
-        if (crashView.visibility == View.VISIBLE) return
-        if (!isMusePage()) return
-        // v0.17: dashboard meminta segarkan kuota — probe sekarang juga.
-        // (Probe berkala di bawah memang jalan tiap menit selama slot
-        // hidup; permintaan ini membuatnya terasa seketika.)
+    /** v0.18.5: permintaan segarkan kuota dari dashboard; dipanggil dari
+     *  cek 60 dtk DAN loop persetujuan supaya latensinya <=5 dtk saat
+     *  slot di depan/aktif, bukan menunggu tick berikutnya. */
+    private fun checkQuotaRefreshRequest() {
+        if (!::webView.isInitialized || !isMusePage()) return
         val requested = QuotaRefreshStore.requestedAt(this)
         if (requested > lastQuotaRefreshHandled) {
             lastQuotaRefreshHandled = requested
             probeQuotaAndTasks(force = true)
         }
+    }
+
+    /** Cek berkala (60 detik): hitung indikator generik di DOM. */
+    private fun checkBadges() {
+        if (!::webView.isInitialized) return
+        if (crashView.visibility == View.VISIBLE) return
+        if (!isMusePage()) return
+        // v0.18.5: sesi yang kedaluwarsa selagi slot hidup di latar
+        // terdeteksi di sini (cek nama cookie itu murah, tanpa JS),
+        // tidak menunggu halaman dimuat penuh lagi.
+        updateLoginStatus()
+        checkQuotaRefreshRequest()
         try {
             webView.evaluateJavascript(JS_BADGE_PROBE) { raw ->
                 val count = raw?.trim()?.toIntOrNull() ?: return@evaluateJavascript
@@ -1338,12 +1410,18 @@ open class SpaceActivity : Activity() {
         try {
             var state = AlertStateStore.read(this, slot)
             val (quotaFire, afterQuota) = AlertLogic.quotaLow(state, quota?.percentLeft)
-            state = afterQuota
             val (taskFire, afterTasks) =
-                AlertLogic.waitingApproval(state, tasks.waitingApproval)
-            state = afterTasks
-            AlertStateStore.write(this, slot, state)
-            if (!AlertPrefs.enabled(this) || !::space.isInitialized) return
+                AlertLogic.waitingApproval(afterQuota, tasks.waitingApproval)
+            // v0.18.5: flag anti-spam hanya disimpan bila peringatan bisa
+            // tampil; kalau saklar mati/izin ditolak, peringatan tetap
+            // siap bunyi begitu diaktifkan lagi.
+            val canNotify = AlertPrefs.enabled(this) &&
+                SpaceNotifier.areNotificationsEnabled(this)
+            if (canNotify) {
+                state = afterTasks
+                AlertStateStore.write(this, slot, state)
+            }
+            if (!canNotify || !::space.isInitialized) return
             if (quotaFire && quota != null) {
                 SpaceNotifier.notifyAlert(
                     this, space,

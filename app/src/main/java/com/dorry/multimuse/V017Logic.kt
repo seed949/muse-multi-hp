@@ -72,6 +72,10 @@ data class AlertState(
     val quotaLowNotified: Boolean = false,
     val loginState: String = "",
     val waitingApproval: Int = 0,
+    /** v0.18.5: kapan transisi login->keluar terakhir tercatat (0 = tidak ada).
+     *  Dashboard membedakan "sesi kedaluwarsa" dari "belum pernah login"
+     *  hanya dari catatan transisi nyata ini, bukan tebakan. */
+    val loginExpiredAtMs: Long = 0L,
 )
 
 object AlertLogic {
@@ -100,12 +104,23 @@ object AlertLogic {
      * Login kedaluwarsa: hanya transisi pernah-login -> tidak-login.
      * Keadaan awal tidak dikenal tidak pernah membunyikan peringatan.
      */
-    fun loginExpired(state: AlertState, newState: LoginState): Pair<Boolean, AlertState> {
+    fun loginExpired(
+        state: AlertState,
+        newState: LoginState,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Pair<Boolean, AlertState> {
         val value = LoginStatus.storedValue(newState)
         if (newState == LoginState.UNKNOWN) return false to state
         val fire = state.loginState == LoginStatus.storedValue(LoginState.LOGGED_IN) &&
             newState == LoginState.LOGGED_OUT
-        return fire to state.copy(loginState = value)
+        return fire to state.copy(
+            loginState = value,
+            loginExpiredAtMs = when {
+                fire -> nowMs
+                newState == LoginState.LOGGED_IN -> 0L
+                else -> state.loginExpiredAtMs
+            },
+        )
     }
 
     /** Tugas menunggu persetujuan: bunyi saat jumlahnya NAIK saja. */
@@ -115,7 +130,7 @@ object AlertLogic {
     }
 
     fun serialize(s: AlertState): String =
-        "${if (s.quotaLowNotified) 1 else 0}|${s.loginState}|${s.waitingApproval}"
+        "${if (s.quotaLowNotified) 1 else 0}|${s.loginState}|${s.waitingApproval}|${s.loginExpiredAtMs}"
 
     fun deserialize(raw: String?): AlertState {
         val p = raw?.trim()?.split("|") ?: return AlertState()
@@ -124,19 +139,22 @@ object AlertLogic {
             quotaLowNotified = p[0] == "1",
             loginState = p[1],
             waitingApproval = p[2].toIntOrNull()?.coerceAtLeast(0) ?: 0,
+            // Field ke-4 baru v0.18.5; file lama 3 field tetap terbaca.
+            loginExpiredAtMs = p.getOrNull(3)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
         )
     }
 }
 
 // ================= Urutan + filter dashboard =================
 
-enum class SortMode { MANUAL, QUOTA, RECENT }
+enum class SortMode { MANUAL, QUOTA, RECENT, FAVORITE }
 enum class LoginFilter { ALL, LOGGED_IN, LOGGED_OUT }
 
 object DashboardSortLogic {
     fun parseSort(raw: String?): SortMode = when (raw?.uppercase()) {
         "QUOTA" -> SortMode.QUOTA
         "RECENT" -> SortMode.RECENT
+        "FAVORITE" -> SortMode.FAVORITE
         else -> SortMode.MANUAL
     }
 
@@ -144,12 +162,14 @@ object DashboardSortLogic {
         SortMode.MANUAL -> "Urut: Manual"
         SortMode.QUOTA -> "Urut: Kuota"
         SortMode.RECENT -> "Urut: Terakhir"
+        SortMode.FAVORITE -> "Urut: Favorit"
     }
 
     fun nextSort(mode: SortMode): SortMode = when (mode) {
         SortMode.MANUAL -> SortMode.QUOTA
         SortMode.QUOTA -> SortMode.RECENT
-        SortMode.RECENT -> SortMode.MANUAL
+        SortMode.RECENT -> SortMode.FAVORITE
+        SortMode.FAVORITE -> SortMode.MANUAL
     }
 
     /**
@@ -161,6 +181,8 @@ object DashboardSortLogic {
         mode: SortMode,
         quotaLeft: (T) -> Int?,
         lastOpened: (T) -> Long,
+        openCount: (T) -> Int = { 0 },
+        nowMs: Long = System.currentTimeMillis(),
     ): List<T> = when (mode) {
         SortMode.MANUAL -> items
         SortMode.QUOTA -> items.withIndex()
@@ -173,6 +195,14 @@ object DashboardSortLogic {
                 compareByDescending<IndexedValue<T>> { lastOpened(it.value) }
                     .thenBy { it.index },
             ).map { it.value }
+        // v0.18.5 Favorit: sering dibuka + masih baru (skor meluruh
+        // 14 hari); seri = urutan manual. Hanya tampilan.
+        SortMode.FAVORITE -> FavoriteSortLogic.sortIndices(
+            items.mapIndexed { index, item ->
+                Triple(openCount(item), lastOpened(item), index)
+            },
+            nowMs,
+        ).map { items[it] }
     }
 
     /**

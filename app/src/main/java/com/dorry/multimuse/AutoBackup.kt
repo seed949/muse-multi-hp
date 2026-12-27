@@ -70,6 +70,7 @@ object AutoBackupScheduler {
         val tree = AutoBackupStore.folderUri(context)
         if (tree == null) {
             lastError = "Folder backup otomatis belum dipilih."
+            AutoBackupStore.setLastError(context, lastError)
             return null
         }
         return try {
@@ -94,10 +95,14 @@ object AutoBackupScheduler {
             }
             rotate(context, tree, treeDocId)
             AutoBackupStore.setLastRunMs(context, now)
+            // v0.18.5: sinyal pengingat + kegagalan terlihat di dialog.
+            AutoBackupStore.setLastBackupMs(context, now)
+            AutoBackupStore.setLastError(context, null)
             lastError = null
             name
         } catch (e: Exception) {
             lastError = "Backup otomatis gagal: ${e.message ?: "sebab tidak dikenal"}"
+            AutoBackupStore.setLastError(context, lastError)
             null
         }
     }

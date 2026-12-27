@@ -12,13 +12,36 @@ android {
         applicationId = "com.dorry.multimuse"
         minSdk = 28
         targetSdk = 35
-        versionCode = 42
-        versionName = "0.18.4"
+        versionCode = 43
+        versionName = "0.18.5"
+
+        // v0.18.5 (ukuran): hanya ABI HP Android nyata. x86/x86_64
+        // hanya untuk emulator; library native WireGuard untuk ABI itu
+        // ikut membesarkan APK padahal tidak pernah dipakai di HP.
+        // Dibuang supaya APK lebih kecil.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+
+        // v0.18.5 (ukuran): string aplikasi hanya Indonesia (values/)
+        // dan Inggris bawaan library. Locale lain dari library
+        // (biometrik dll.) tidak ikut masuk APK. "in" adalah kode lama
+        // bahasa Indonesia yang dipakai resource Android/library.
+        // (resourceConfigurations = bentuk modern resConfigs di AGP 8.)
+        resourceConfigurations += listOf("in", "en")
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // v0.18.5 (ukuran/kecepatan): R8 mengecilkan + mengaburkan
+            // kode, shrinkResources membuang resource tak terpakai.
+            // Aturan keep ada di proguard-rules.pro.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
 
