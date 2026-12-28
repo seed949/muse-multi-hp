@@ -64,18 +64,23 @@ object ChatTint {
     }
 
     /**
-     * Hentian gradasi chat v0.19.1: lebih kuat terasa (keluhan Zeed
-     * warnanya kurang terasa) — warna chip/latar dicampur warna utama
-     * tema, tetap kontras >= 4,5 terhadap teks asli Muse dan
-     * gelembung tidak disentuh (dikunci unit test semua tema).
+     * Hentian gradasi chat v0.19.2: tangkapan layar Zeed v0.19.1
+     * warnanya masih pudar pastel (campuran warna utama hanya
+     * 18–30% terang / 16% gelap). Campuran dinaikkan jauh —
+     * terang 60%/45%, gelap 45% — supaya kejenuhan dan kedalaman
+     * gradasi terasa hidup mengikuti tema, bukan washed out.
+     * Batasnya kontras teks asli Muse >= 4,5 di semua tema
+     * (terendah Merah Rubi terang 4,56) dan gelembung asli tidak
+     * disentuh; keduanya dikunci unit test termasuk ambang
+     * kejenuhan HSV supaya tidak kembali pudar.
      */
     fun gradientStops(v: ThemeVariant): List<Int> =
-        if (v.dark) v.bgStops.map { blend(it, v.primaryStops[1], 0.16) }
+        if (v.dark) v.bgStops.map { blend(it, v.primaryStops[1], 0.45) }
         else listOf(
-            blend(v.chipBg, v.primaryStops[1], 0.30),
-            blend(v.bgStops[1], v.primaryStops[1], 0.18),
-            blend(v.chipBg, v.primaryStops[0], 0.30),
-            blend(v.bgStops[3 % v.bgStops.size], v.primaryStops[1], 0.18),
+            blend(v.chipBg, v.primaryStops[1], 0.60),
+            blend(v.bgStops[1], v.primaryStops[1], 0.45),
+            blend(v.chipBg, v.primaryStops[0], 0.60),
+            blend(v.bgStops[3 % v.bgStops.size], v.primaryStops[1], 0.45),
         )
 
     fun gradient(v: ThemeVariant): String =

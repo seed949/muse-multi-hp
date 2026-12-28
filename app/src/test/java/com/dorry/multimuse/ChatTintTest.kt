@@ -225,6 +225,51 @@ class ChatTintTest {
         }
     }
 
+    @Test fun gradientSaturationNotWashedOut() {
+        // v0.19.2: tangkapan layar Zeed v0.19.1 warnanya pudar
+        // pastel. Kejenuhan HSV rata-rata hentian dikunci jauh di
+        // atas campuran lama (terang 0,13–0,27; gelap sudah jenuh
+        // tetapi dangkal), kontras teks asli tetap >= 4,5.
+        fun saturation(c: Int): Double {
+            val r = (c shr 16) and 0xFF
+            val g = (c shr 8) and 0xFF
+            val b = c and 0xFF
+            val max = maxOf(r, g, b)
+            val min = minOf(r, g, b)
+            return if (max == 0) 0.0 else (max - min).toDouble() / max
+        }
+        AppPalette.entries.forEach { palette ->
+            val light = ChatTint.gradientStops(palette.light)
+            val lightSat = light.map { saturation(it) }.average()
+            assertTrue(
+                "${palette.label} terang jenuh $lightSat",
+                lightSat >= 0.28,
+            )
+            light.forEach { bg ->
+                assertTrue(
+                    "${palette.label} teks gelap terbaca",
+                    LuxuryTheme.contrastRatio(0xFF111111.toInt(), bg) >= 4.5,
+                )
+            }
+            val dark = ChatTint.gradientStops(palette.darkVariant)
+            val darkSat = dark.map { saturation(it) }.average()
+            assertTrue(
+                "${palette.label} gelap jenuh $darkSat",
+                darkSat >= 0.70,
+            )
+            dark.forEach { bg ->
+                assertTrue(
+                    "${palette.label} teks terang terbaca",
+                    LuxuryTheme.contrastRatio(0xFFFFFFFF.toInt(), bg) >= 4.5,
+                )
+            }
+        }
+        // Kasus persis tangkapan layar Zeed: Merah Rubi terang
+        // tidak lagi merah muda pucat.
+        val rubi = ChatTint.gradientStops(AppPalette.MERAH_RUBI.light)
+        assertTrue(rubi.map { saturation(it) }.average() >= 0.40)
+    }
+
     @Test fun chatFontSizeChoicesDefaultBesar() {
         assertEquals(
             listOf("Kecil", "Normal", "Besar", "Sangat besar"),
