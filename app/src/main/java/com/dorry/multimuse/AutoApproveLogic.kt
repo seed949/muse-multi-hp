@@ -295,6 +295,14 @@ object AutoApproveLogic {
                     "sandi/OTP, pencairan, identitas) — garis merah.",
             )
         }
+        if (containsWord(norm, listOf("force", "paksa"))) {
+            // Force-push menimpa riwayat repo: bisa rugi, selalu manual.
+            // Push/commit biasa ke GitHub tetap boleh (aturan Seed).
+            return blocked(
+                "Tidak otomatis: ada unsur paksa/force (mis. force-push " +
+                    "menimpa riwayat) — selalu kamu putuskan manual.",
+            )
+        }
         if (containsWord(norm, EXCEPTION) ||
             (contextNorm.isNotEmpty() && containsWord(contextNorm, EXCEPTION) &&
                 allowedMarker(norm) == null)
