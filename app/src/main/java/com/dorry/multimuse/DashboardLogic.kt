@@ -60,6 +60,7 @@ object DashboardPrefs {
     private const val KEY_WALLPAPER = "wallpaper_uri"
     private const val KEY_PALETTE = "app_palette"
     private const val KEY_CHAT_TINT = "chat_tint"
+    private const val KEY_CHAT_FONT = "chat_font"
 
     fun theme(context: Context): DashboardTheme =
         DashboardLogic.parseTheme(
@@ -106,6 +107,18 @@ object DashboardPrefs {
     fun setChatTint(context: Context, on: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_CHAT_TINT, on).apply()
+    }
+
+    /** v0.19.1: ukuran huruf chat. Bawaan Besar. */
+    fun chatFont(context: Context): ChatFontSize =
+        ChatFontSize.parse(
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_CHAT_FONT, null),
+        )
+
+    fun setChatFont(context: Context, size: ChatFontSize) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_CHAT_FONT, size.id).apply()
     }
 
     fun wallpaperUri(context: Context): Uri? =

@@ -363,6 +363,9 @@ open class DiskusiActivity : Activity() {
         )
         wv.settings.javaScriptEnabled = true
         wv.settings.domStorageEnabled = true
+        wv.setInitialScale(
+            ThemeSync.chatFont(ThemeFile.read(this)).viewScale,
+        )
         wv.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
                 progressBar.visibility = View.GONE
@@ -429,6 +432,9 @@ open class DiskusiActivity : Activity() {
     private fun applyChatTint(wv: WebView) {
         try {
             val raw = ThemeFile.read(this)
+            val chatView = ThemeSync.chatFont(raw)
+            wv.settings.textZoom = chatView.textZoom
+            wv.evaluateJavascript(ChatTint.viewScript(chatView), null)
             if (ThemeSync.chatTint(raw)) {
                 wv.evaluateJavascript(ChatTint.applyScript(ThemeSync.palette(raw)), null)
             } else {
@@ -450,7 +456,7 @@ open class DiskusiActivity : Activity() {
     private fun applyDiskusiTheme() {
         try {
             val v = currentVariant()
-            SystemBars.paint(this, v.deep, lightIcons = false)
+            SystemBars.paint(this, v.deep)
             findViewById<View>(R.id.diskusi_root).background =
                 Metallic.background(v)
             findViewById<View>(R.id.diskusi_topbar).setBackgroundColor(v.deep)

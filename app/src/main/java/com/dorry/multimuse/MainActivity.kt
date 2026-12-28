@@ -1630,6 +1630,58 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { bottomMargin = dp(6) }
         })
+        // v0.19.1: ukuran huruf chat (bawaan Besar).
+        list.addView(TextView(this).apply {
+            text = "Tampilan chat"
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(PanelUi.titleColor(this@MainActivity, dark))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(6); bottomMargin = dp(8) }
+        })
+        var chatFont = DashboardPrefs.chatFont(this)
+        val fontLabels = mutableMapOf<ChatFontSize, TextView>()
+        fun paintFontLabels() {
+            fontLabels.forEach { (size, label) ->
+                val selected = size == chatFont
+                label.text = (if (selected) "●  " else "○  ") + size.label +
+                    " — contoh huruf chat"
+                label.setTypeface(
+                    null, if (selected) Typeface.BOLD else Typeface.NORMAL,
+                )
+            }
+        }
+        ChatFontSize.entries.forEach { size ->
+            val row = PanelUi.card(this, dark)
+            row.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(6) }
+            val label = TextView(this).apply {
+                // Contoh huruf diskalakan sesuai pilihan.
+                textSize = 14f * size.textZoom / 100f
+                setTextColor(PanelUi.titleColor(this@MainActivity, dark))
+            }
+            fontLabels[size] = label
+            row.addView(label)
+            row.contentDescription = "Tampilan chat " + size.label
+            row.setOnClickListener {
+                chatFont = size
+                DashboardPrefs.setChatFont(this, size)
+                applyTheme()
+                paintFontLabels()
+                Toast.makeText(
+                    this,
+                    "Tampilan chat " + size.label.lowercase() +
+                        " dipakai di slot dan diskusi",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            list.addView(row)
+        }
+        paintFontLabels()
         // Pilihan lama: terang/gelap/gambar sendiri untuk tema ini.
         list.addView(TextView(this).apply {
             text = "Terang / gelap untuk tema " + currentPalette.label
@@ -1708,6 +1760,7 @@ class MainActivity : Activity() {
             this,
             AppThemeLogic.fileContent(
                 theme, palette, DashboardPrefs.chatTint(this),
+                DashboardPrefs.chatFont(this),
             ),
         )
         val root = findViewById<FrameLayout>(R.id.root)
@@ -1718,7 +1771,7 @@ class MainActivity : Activity() {
         val summaryCard = findViewById<LinearLayout>(R.id.summary_card)
         val summaryText = findViewById<TextView>(R.id.summary_text)
         // Ikon status/navigation bar mengikuti terang/gelap tema.
-        SystemBars.paint(this, v.bgStops[0], lightIcons = !dark)
+        SystemBars.paint(this, v.bgStops[0])
         wallpaper.visibility = View.GONE
         scrim.visibility = View.GONE
         when (theme) {

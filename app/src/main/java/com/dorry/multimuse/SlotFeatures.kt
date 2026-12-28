@@ -209,4 +209,8 @@ object ThemeSync {
     /** v0.18.8: warnai chat mengikuti tema (bawaan mati). */
     fun chatTint(themeName: String?): Boolean =
         AppThemeLogic.parseFileFull(themeName).chatTint
+
+    /** v0.19.1: ukuran huruf chat (bawaan Besar). */
+    fun chatFont(themeName: String?): ChatFontSize =
+        AppThemeLogic.parseFileFull(themeName).chatFont
 }

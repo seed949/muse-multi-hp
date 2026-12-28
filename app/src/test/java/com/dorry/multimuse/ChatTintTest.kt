@@ -142,9 +142,10 @@ class ChatTintTest {
         assertTrue(script.contains("background','transparent','important'"))
         assertTrue(script.contains(ChatTint.MAX_CHANNEL_DIFF.toString()))
         assertFalse(script.lowercase().contains("[class"))
-        // Gradasi terang memakai chip tema: terlihat, bukan putih polos.
+        // Gradasi terang v0.19.1 lebih kuat dari chip polos: dicampur
+        // warna utama tema, bukan putih dan bukan chip mentah.
         val light = ChatTint.gradientStops(AppPalette.UNGU_SENJA.light)
-        assertEquals(AppPalette.UNGU_SENJA.light.chipBg, light[0])
+        assertTrue(light[0] != AppPalette.UNGU_SENJA.light.chipBg)
         assertTrue(light[0] != 0xFFFFFFFF.toInt())
     }
 
@@ -171,14 +172,14 @@ class ChatTintTest {
         val on = AppThemeLogic.fileContent(
             DashboardTheme.PINK, AppPalette.MINT_SEGAR, chatTint = true,
         )
-        assertEquals("light|mint_segar|chat1", on)
+        assertEquals("light|mint_segar|chat1|font115", on)
         assertTrue(AppThemeLogic.parseFileFull(on).chatTint)
         assertTrue(ThemeSync.chatTint(on))
 
         val off = AppThemeLogic.fileContent(
             DashboardTheme.DARK, AppPalette.HITAM_EMAS, chatTint = false,
         )
-        assertEquals("dark|hitam_emas|chat0", off)
+        assertEquals("dark|hitam_emas|chat0|font115", off)
         assertFalse(ThemeSync.chatTint(off))
 
         assertFalse(ThemeSync.chatTint("dark|biru_metalik"))
@@ -187,5 +188,90 @@ class ChatTintTest {
         assertEquals(
             true to AppPalette.HITAM_EMAS, AppThemeLogic.parseFile(off),
         )
+    }
+
+    @Test fun gradientStrongerThanPlainChipYetReadable() {
+        // v0.19.1: tiap hentian lebih jenuh/berwarna daripada latar
+        // polosnya (jarak warna dari putih untuk terang, dari hitam
+        // untuk gelap bertambah), kontras teks asli tetap >= 4,5.
+        fun dist(a: Int, b: Int): Int = listOf(16, 8, 0).sumOf { sh ->
+            kotlin.math.abs(((a shr sh) and 0xFF) - ((b shr sh) and 0xFF))
+        }
+        AppPalette.entries.forEach { palette ->
+            val light = ChatTint.gradientStops(palette.light)
+            assertTrue(
+                palette.label + " terang lebih kuat",
+                dist(light[0], 0xFFFFFFFF.toInt()) >
+                    dist(palette.light.chipBg, 0xFFFFFFFF.toInt()),
+            )
+            light.forEach { bg ->
+                assertTrue(
+                    palette.label + " teks gelap terbaca",
+                    LuxuryTheme.contrastRatio(0xFF111111.toInt(), bg) >= 4.5,
+                )
+            }
+            val dark = ChatTint.gradientStops(palette.darkVariant)
+            assertTrue(
+                palette.label + " gelap lebih berwarna",
+                dist(dark[0], 0xFF000000.toInt()) >
+                    dist(palette.darkVariant.bgStops[0], 0xFF000000.toInt()),
+            )
+            dark.forEach { bg ->
+                assertTrue(
+                    palette.label + " teks terang terbaca",
+                    LuxuryTheme.contrastRatio(0xFFFFFFFF.toInt(), bg) >= 4.5,
+                )
+            }
+        }
+    }
+
+    @Test fun chatFontSizeChoicesDefaultBesar() {
+        assertEquals(
+            listOf("Kecil", "Normal", "Besar", "Sangat besar"),
+            ChatFontSize.entries.map { it.label },
+        )
+        assertEquals(listOf(92, 100, 110, 120),
+            ChatFontSize.entries.map { it.textZoom })
+        // View lapang: skala halaman, lebar gelembung, dan jarak
+        // naik seiring pilihan; bawaan Besar sudah lapang.
+        assertEquals(listOf(96, 100, 108, 116),
+            ChatFontSize.entries.map { it.viewScale })
+        assertEquals(listOf(88, 92, 96, 98),
+            ChatFontSize.entries.map { it.bubbleWidthPct })
+        assertTrue(ChatFontSize.DEFAULT.bubbleWidthPct >= 95)
+        assertTrue(ChatFontSize.DEFAULT.gapPx >= 12)
+        assertEquals(ChatFontSize.BESAR, ChatFontSize.DEFAULT)
+        assertEquals(ChatFontSize.BESAR, ChatFontSize.parse(null))
+        assertEquals(ChatFontSize.BESAR, ChatFontSize.parse("tidak-ada"))
+        // Tersimpan lewat file tema bersama; format lama tanpa
+        // ukuran huruf dianggap Besar (bawaan keluhan Zeed).
+        val raw = AppThemeLogic.fileContent(
+            DashboardTheme.PINK, AppPalette.UNGU_SENJA,
+            chatTint = true, chatFont = ChatFontSize.SANGAT_BESAR,
+        )
+        assertEquals(ChatFontSize.SANGAT_BESAR, ThemeSync.chatFont(raw))
+        assertEquals(ChatFontSize.BESAR, ThemeSync.chatFont("dark|ungu_senja|chat1"))
+        assertEquals(ChatFontSize.BESAR, ThemeSync.chatFont(null))
+        assertEquals(ChatFontSize.KECIL, ThemeSync.chatFont("light|mint_segar|chat0|font90"))
+    }
+
+    @Test fun viewScriptWidensBubblesSafely() {
+        val script = ChatTint.viewScript(ChatFontSize.BESAR)
+        // Gelembung dilebarkan + jarak lega + baris lega.
+        assertTrue(script.contains("max-width','96%"))
+        assertTrue(script.contains("margin-bottom','14px"))
+        assertTrue(script.contains("line-height','1.55"))
+        // Kotak ketik dan unsur tetap tidak disentuh.
+        assertTrue(script.contains("textarea,input"))
+        assertTrue(script.contains("contenteditable"))
+        assertTrue(script.contains("'fixed'"))
+        assertTrue(script.contains("'sticky'"))
+        // Tanpa pemilih kelas generik; gaya asli disimpan/dipulihkan.
+        assertFalse(script.lowercase().contains("[class"))
+        assertTrue(script.contains("data-multy-view"))
+        assertTrue(script.contains("h!=='muse.ai'"))
+        // Cabut lapisan memulihkan view juga.
+        assertTrue(ChatTint.removeScript().contains("data-multy-view"))
+        assertTrue(ChatTint.removeScript().contains("__multyViewObs"))
     }
 }

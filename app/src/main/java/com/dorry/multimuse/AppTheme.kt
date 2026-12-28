@@ -95,6 +95,36 @@ enum class AppPalette(
     }
 }
 
+/**
+ * Ukuran huruf chat (v0.19.1, keluhan Zeed huruf chat kecil-kecil).
+ * Diterapkan sebagai textZoom WebView slot/diskusi: teks membesar
+ * relatif tanpa mengubah tata letak halaman. Bawaan Besar.
+ */
+enum class ChatFontSize(
+    val id: String,
+    val label: String,
+    /** textZoom WebView: huruf ikut terbaca, bukan dibesarkan membabi buta. */
+    val textZoom: Int,
+    /** Skala tampilan halaman chat (initialScale relatif, persen). */
+    val viewScale: Int,
+    /** Lebar maksimum gelembung pesan, persen lebar layar. */
+    val bubbleWidthPct: Int,
+    /** Jarak lega antar pesan, px CSS. */
+    val gapPx: Int,
+) {
+    KECIL("font90", "Kecil", 92, 96, 88, 8),
+    NORMAL("font100", "Normal", 100, 100, 92, 10),
+    BESAR("font115", "Besar", 110, 108, 96, 14),
+    SANGAT_BESAR("font130", "Sangat besar", 120, 116, 98, 18),
+    ;
+
+    companion object {
+        val DEFAULT: ChatFontSize = BESAR
+        fun parse(raw: String?): ChatFontSize =
+            entries.firstOrNull { it.id == raw?.lowercase() } ?: DEFAULT
+    }
+}
+
 /** Logika gabungan tema aplikasi + mode terang/gelap lama. Murni. */
 object AppThemeLogic {
     /**
@@ -120,14 +150,17 @@ object AppThemeLogic {
         mode: DashboardTheme,
         palette: AppPalette,
         chatTint: Boolean = false,
+        chatFont: ChatFontSize = ChatFontSize.DEFAULT,
     ): String =
         (if (effectiveDark(mode, palette)) "dark" else "light") + "|" +
-            palette.id + "|" + if (chatTint) "chat1" else "chat0"
+            palette.id + "|" + (if (chatTint) "chat1" else "chat0") +
+            "|" + chatFont.id
 
     data class FileState(
         val dark: Boolean,
         val palette: AppPalette,
         val chatTint: Boolean,
+        val chatFont: ChatFontSize = ChatFontSize.DEFAULT,
     )
 
     fun parseFileFull(raw: String?): FileState {
@@ -137,6 +170,7 @@ object AppThemeLogic {
             dark = parts.firstOrNull() == "dark",
             palette = AppPalette.parse(parts.getOrNull(1)),
             chatTint = parts.getOrNull(2) == "chat1",
+            chatFont = ChatFontSize.parse(parts.getOrNull(3)),
         )
     }
 

@@ -53,10 +53,30 @@ object ChatTint {
         return "rgba($r,$g,$b,$alpha)"
     }
 
-    /** Hentian gradasi chat: cukup kuat terlihat, tetap terbaca. */
+    /** Campur dua warna ARGB; [t] 0 = a penuh, 1 = b penuh. */
+    fun blend(a: Int, b: Int, t: Double): Int {
+        fun ch(shift: Int): Int {
+            val x = (a shr shift) and 0xFF
+            val y = (b shr shift) and 0xFF
+            return (x + (y - x) * t).toInt().coerceIn(0, 255)
+        }
+        return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+    }
+
+    /**
+     * Hentian gradasi chat v0.19.1: lebih kuat terasa (keluhan Zeed
+     * warnanya kurang terasa) — warna chip/latar dicampur warna utama
+     * tema, tetap kontras >= 4,5 terhadap teks asli Muse dan
+     * gelembung tidak disentuh (dikunci unit test semua tema).
+     */
     fun gradientStops(v: ThemeVariant): List<Int> =
-        if (v.dark) v.bgStops.toList()
-        else listOf(v.chipBg, v.bgStops[1], v.chipBg, v.bgStops[3 % v.bgStops.size])
+        if (v.dark) v.bgStops.map { blend(it, v.primaryStops[1], 0.16) }
+        else listOf(
+            blend(v.chipBg, v.primaryStops[1], 0.30),
+            blend(v.bgStops[1], v.primaryStops[1], 0.18),
+            blend(v.chipBg, v.primaryStops[0], 0.30),
+            blend(v.bgStops[3 % v.bgStops.size], v.primaryStops[1], 0.18),
+        )
 
     fun gradient(v: ThemeVariant): String =
         "linear-gradient(160deg," +
@@ -189,13 +209,106 @@ object ChatTint {
         """.trimIndent()
     }
 
+    /**
+     * Lapisan tampilan chat lapang (v0.19.1, koreksi Zeed: view
+     * chat-nya yang diubah, bukan huruf dibesarkan membabi buta).
+     * Terukur di halaman, tanpa pemilih kelas: gelembung dikenali
+     * dari bentuknya (lebar sebagian layar, sudut membulat, latar
+     * opak, berisi teks, bukan kotak ketik/tombol tetap), lalu
+     * dilebarkan memakai layar lebih penuh dan diberi jarak lega.
+     * Gaya asli disimpan dan dipulihkan persis saat diganti/dicabut.
+     * Kotak ketik tidak disentuh: unsur yang memuat textarea/input/
+     * contenteditable dan unsur fixed/sticky dilewati.
+     */
+    fun viewScript(size: ChatFontSize): String = """
+        (function(){
+          try{
+            var h=(location.hostname||'').toLowerCase();
+            if(h!=='muse.ai' && !h.endsWith('.muse.ai')) return 'skip-host';
+            if(!document.body) return 'skip-structure';
+            function restore(){
+              var marked=document.querySelectorAll('[data-multy-view]');
+              for(var i=0;i<marked.length;i++){
+                var e=marked[i];
+                var orig=e.getAttribute('data-multy-view');
+                if(orig) e.style.cssText=orig;
+                else e.removeAttribute('style');
+                e.removeAttribute('data-multy-view');
+              }
+            }
+            restore();
+            function parse(c){
+              var m=/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/.exec(c||'');
+              if(!m) return null;
+              return {a:m[4]===undefined?1:parseFloat(m[4])};
+            }
+            function paint(){
+              restore();
+              var vw=window.innerWidth||1, vh=window.innerHeight||1;
+              var els=document.body.querySelectorAll('div,article,section,li');
+              var cands=[];
+              for(var i=0;i<els.length;i++){
+                var e=els[i];
+                var r=e.getBoundingClientRect();
+                if(r.width<vw*0.35 || r.width>vw*0.985) continue;
+                if(r.height<24 || r.height>vh*0.5) continue;
+                if(!e.textContent || e.textContent.trim().length<2) continue;
+                if(e.querySelector('textarea,input,[contenteditable="true"]')) continue;
+                var cs=getComputedStyle(e);
+                if(cs.position==='fixed' || cs.position==='sticky') continue;
+                if(parseFloat(cs.borderTopLeftRadius||'0')<8) continue;
+                var col=parse(cs.backgroundColor);
+                if(!col || col.a<0.85) continue;
+                cands.push({e:e,area:r.width*r.height});
+              }
+              cands.sort(function(x,y){return x.area-y.area;});
+              var chosen=[];
+              for(var j=0;j<cands.length && chosen.length<80;j++){
+                var c=cands[j].e, nested=false;
+                for(var k=0;k<chosen.length;k++){
+                  if(c.contains(chosen[k]) || chosen[k].contains(c)){nested=true;break;}
+                }
+                if(!nested) chosen.push(c);
+              }
+              for(var n=0;n<chosen.length;n++){
+                var b=chosen[n];
+                b.setAttribute('data-multy-view', b.style.cssText||'');
+                b.style.setProperty('max-width','${size.bubbleWidthPct}%','important');
+                b.style.setProperty('margin-bottom','${size.gapPx}px','important');
+                b.style.setProperty('line-height','1.55','important');
+              }
+              return 'view:'+chosen.length;
+            }
+            var result=paint();
+            if(window.__multyViewObs) window.__multyViewObs.disconnect();
+            var timer=null;
+            var obs=new MutationObserver(function(){
+              if(timer) clearTimeout(timer);
+              timer=setTimeout(function(){ try{paint();}catch(e){} },400);
+            });
+            obs.observe(document.body,{childList:true,subtree:true});
+            window.__multyViewObs=obs;
+            return result;
+          }catch(e){ return 'error'; }
+        })();
+    """.trimIndent()
+
     /** Skrip cabut lapisan: penanda, pengamat, dan gaya wadah dipulihkan. */
     fun removeScript(): String = """
         (function(){
           try{
             if(window.__multyTintObs){window.__multyTintObs.disconnect();window.__multyTintObs=null;} window.__multyTintBase=null;
+            if(window.__multyViewObs){window.__multyViewObs.disconnect();window.__multyViewObs=null;}
             var el=document.getElementById('$STYLE_ID');
             if(el && el.parentNode) el.parentNode.removeChild(el);
+            var vmarked=document.querySelectorAll('[data-multy-view]');
+            for(var v=0;v<vmarked.length;v++){
+              var ve=vmarked[v];
+              var vorig=ve.getAttribute('data-multy-view');
+              if(vorig) ve.style.cssText=vorig;
+              else ve.removeAttribute('style');
+              ve.removeAttribute('data-multy-view');
+            }
             var marked=document.querySelectorAll('[data-multy-tint]');
             for(var i=0;i<marked.length;i++){
               var e=marked[i];

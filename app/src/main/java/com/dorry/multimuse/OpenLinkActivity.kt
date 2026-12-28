@@ -89,6 +89,7 @@ class OpenLinkActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SystemBars.paint(this, 0xFFF7F5F0.toInt())
         setContentView(buildPlaceholder())
         handleIntent(intent)
     }

@@ -99,6 +99,7 @@ class LockActivity : FragmentActivity() {
             return
         }
 
+        SystemBars.paint(this, 0xFF1A1A2E.toInt())
         setContentView(buildUi())
         updateDots()
         if (LockStore.isLockedOut(this)) {

@@ -577,7 +577,10 @@ open class SpaceActivity : Activity() {
         wv.settings.setSupportZoom(true)
         wv.settings.builtInZoomControls = true
         wv.settings.displayZoomControls = false
-        wv.setInitialScale(zoomPercent)
+        // Skala tampilan chat lapang mengalikan zoom slot pilihan
+        // pengguna; tombol −/+ tetap bekerja di atasnya.
+        val viewScale = ThemeSync.chatFont(ThemeFile.read(this)).viewScale
+        wv.setInitialScale(zoomPercent * viewScale / 100)
         applyThemeSync(wv)
         // Jembatan unduhan blob: halaman menyerahkan isi file sebagai base64.
         wv.addJavascriptInterface(DownloadBridge(), "SeedDownload")
@@ -956,7 +959,11 @@ open class SpaceActivity : Activity() {
             val raw = ThemeFile.read(this)
             val dark = ThemeSync.isDark(raw)
             val v = ThemeSync.palette(raw).variant(dark)
-            SystemBars.paint(this, v.bgStops[0], lightIcons = !dark)
+            SystemBars.paint(this, v.bgStops[0])
+            // v0.19.1: root ikut diwarnai — area di belakang status bar
+            // adalah padding root, tanpa latar ia menampilkan latar
+            // jendela terang dan ikon putih tema gelap tidak terbaca.
+            findViewById<View>(R.id.space_root).setBackgroundColor(v.bgStops[0])
             val topbar = findViewById<View>(R.id.space_topbar)
             topbar.setBackgroundColor(v.bgStops[0])
             findViewById<TextView>(R.id.space_title).setTextColor(v.text)
@@ -1011,6 +1018,13 @@ open class SpaceActivity : Activity() {
     private fun applyChatTint(wv: WebView) {
         try {
             val raw = ThemeFile.read(this)
+            // v0.19.1: ukuran huruf chat pilihan pengguna (bawaan
+            // Besar), berlaku apa pun saklar warna chat-nya.
+            val chatView = ThemeSync.chatFont(raw)
+            wv.settings.textZoom = chatView.textZoom
+            // View chat lapang: gelembung lebih penuh + jarak lega,
+            // terukur di halaman, kotak ketik tidak disentuh.
+            wv.evaluateJavascript(ChatTint.viewScript(chatView), null)
             if (ThemeSync.chatTint(raw)) {
                 wv.evaluateJavascript(
                     ChatTint.applyScript(ThemeSync.palette(raw)), null,
