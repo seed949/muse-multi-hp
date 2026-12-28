@@ -27,7 +27,10 @@ class ChatTintTest {
                 val css = ChatTint.css(v)
                 assertEquals(
                     "${palette.label} dark=${v.dark} pemilih",
-                    ChatTint.ALLOWED_SELECTORS, selectors(css),
+                    setOf("html", "body", "textarea:focus",
+                        "input[type=\"text\"]:focus",
+                        "[contenteditable=\"true\"]:focus"),
+                    selectors(css),
                 )
                 val lower = css.lowercase()
                 listOf(
@@ -67,9 +70,8 @@ class ChatTintTest {
                 )
                 assertEquals(
                     "${palette.label} dark=${v.dark} jumlah background",
-                    2, css.split("background:").size - 1,
+                    1, css.split("background:").size - 1,
                 )
-                assertTrue(css.contains("background:transparent"))
                 assertTrue(css.contains("linear-gradient"))
             }
         }
@@ -80,7 +82,7 @@ class ChatTintTest {
         AppPalette.entries.forEach { palette ->
             val css = ChatTint.css(palette.natural())
             assertTrue(seen.add(css))
-            val bg = "#%06X".format(palette.natural().bgStops[0] and 0xFFFFFF)
+            val bg = "#%06X".format(ChatTint.gradientStops(palette.natural())[0] and 0xFFFFFF)
             assertTrue("${palette.label} latar tema", css.contains(bg))
         }
         assertEquals(8, seen.size)
@@ -91,13 +93,13 @@ class ChatTintTest {
         // atas gradasi varian terang, teks terang halaman gelap di
         // atas gradasi varian gelap, kontras >= 4,5 semua tema.
         AppPalette.entries.forEach { palette ->
-            palette.light.bgStops.forEach { bg ->
+            ChatTint.gradientStops(palette.light).forEach { bg ->
                 assertTrue(
                     "${palette.label} teks gelap di latar terang",
                     LuxuryTheme.contrastRatio(0xFF111111.toInt(), bg) >= 4.5,
                 )
             }
-            palette.darkVariant.bgStops.forEach { bg ->
+            ChatTint.gradientStops(palette.darkVariant).forEach { bg ->
                 assertTrue(
                     "${palette.label} teks terang di latar gelap",
                     LuxuryTheme.contrastRatio(0xFFFFFFFF.toInt(), bg) >= 4.5,
@@ -128,10 +130,30 @@ class ChatTintTest {
         assertFalse(script.lowercase().contains("::selection"))
     }
 
+    @Test fun applyScriptMeasuresOpaqueContainersOnly() {
+        // v0.19.0: gradasi html/body tertutup wadah opak muse.ai,
+        // jadi skrip mengukur wadah besar sewarna latar halaman dan
+        // hanya itu yang ditransparankan; gelembung kecil/beda warna
+        // tidak memenuhi syarat ukuran+warna.
+        val script = ChatTint.applyScript(AppPalette.UNGU_SENJA)
+        assertTrue(script.contains("data-multy-tint"))
+        assertTrue(script.contains("MutationObserver"))
+        assertTrue(script.contains("getBoundingClientRect"))
+        assertTrue(script.contains("background','transparent','important'"))
+        assertTrue(script.contains(ChatTint.MAX_CHANNEL_DIFF.toString()))
+        assertFalse(script.lowercase().contains("[class"))
+        // Gradasi terang memakai chip tema: terlihat, bukan putih polos.
+        val light = ChatTint.gradientStops(AppPalette.UNGU_SENJA.light)
+        assertEquals(AppPalette.UNGU_SENJA.light.chipBg, light[0])
+        assertTrue(light[0] != 0xFFFFFFFF.toInt())
+    }
+
     @Test fun removeScriptOnlyRemovesOwnMarker() {
         val script = ChatTint.removeScript()
         assertTrue(script.contains("getElementById('${ChatTint.STYLE_ID}')"))
         assertTrue(script.contains("removeChild"))
+        assertTrue(script.contains("data-multy-tint"))
+        assertTrue(script.contains("disconnect"))
         assertFalse(script.contains("reload"))
         assertFalse(script.contains("innerHTML"))
     }

@@ -1,45 +1,42 @@
 package com.dorry.multimuse
 
 /**
- * v0.18.8: "Warnai chat mengikuti tema" — lapisan warna CSS di atas
- * halaman muse.ai (slot + ruang diskusi Muse), pilihan pengguna,
+ * "Warnai chat mengikuti tema" — lapisan warna di atas halaman
+ * muse.ai (slot + ruang diskusi Muse), pilihan pengguna,
  * bawaan MATI.
  *
- * v0.18.9 (perbaikan dari tangkapan layar Zeed): pemilih lama terlalu
- * luas — [class*="primary"], [class*="message"], [class*="bubble"]
- * mengenai kelas utilitas dan wadah teks bersarang di seluruh
- * halaman, sehingga hampir semua blok teks jadi kotak pekat seperti
- * teks terpilih dan bilah samping ikut terwarnai. Sekarang lapisan
- * dipersempit drastis, hanya:
- * - latar halaman (html, body) gradasi tema;
- * - permukaan besar main/[role="main"] dibuat transparan supaya
- *   gradasi terlihat, tanpa menyentuh wadah di dalamnya;
- * - aksen garis fokus kotak ketik (border/outline saja).
- * Gelembung pesan, wadah teks, bilah samping, ikon, dan warna teks
- * TIDAK diubah sama sekali — tetap asli Muse, jadi keterbacaan dan
- * tata letak tidak bisa dirusak lapisan ini.
+ * Riwayat dari tangkapan layar Zeed:
+ * - v0.18.8 pemilih kelas generik ([class*="primary"] dsb.)
+ *   mengenai wadah teks bersarang -> blok pekat. Dilarang lagi.
+ * - v0.18.9 hanya gradasi html/body + main transparan -> tidak
+ *   terlihat sama sekali, karena wadah aplikasi muse.ai yang
+ *   opak (putih) menutupi gradasi di bawahnya.
+ * - v0.19.0 pendekatan terukur di halaman: skrip mengukur wadah
+ *   besar (menutupi sebagian besar layar) yang latar opaknya
+ *   sama/nyaris sama dengan warna latar halaman, lalu hanya
+ *   wadah-wadah itu yang dibuat transparan (gaya sebaris, bisa
+ *   dicabut persis). Gradasi tema di html/body jadi terlihat.
+ *   Gelembung pesan tidak disentuh: ukurannya jauh lebih kecil
+ *   dari ambang wadah besar dan warnanya beda dari latar.
+ *   Warna teks, ikon, dan tata letak tidak diubah.
+ * - Gradasi varian terang diperkuat memakai warna chip tema
+ *   supaya benar-benar terlihat di halaman terang, tetap kontras
+ *   >= 4,5 terhadap teks gelap asli Muse (dikunci unit test).
  *
  * Varian terang/gelap mengikuti halaman Muse yang sedang tampil
- * (dideteksi dari warna latar halaman), bukan tema aplikasi: tema
- * aplikasi gelap di atas halaman Muse terang tidak lagi memaksa
- * latar gelap di bawah teks gelap.
- *
- * Aturan aman lain tetap: satu penanda sendiri (#multy-chat-tint),
- * idempoten, hanya host muse.ai, struktur tidak dikenal berhenti
- * bersih, mematikan pilihan mencabut penanda tanpa muat ulang.
- * Ini lapisan di atas halaman Muse: bila Muse mengubah
- * tampilannya, warna bisa berubah atau berhenti berlaku —
- * dinyatakan di aplikasi.
+ * (dideteksi dari warna latar halaman), bukan tema aplikasi.
+ * Satu penanda sendiri (#multy-chat-tint), idempoten, hanya host
+ * muse.ai, pengamat DOM memasang ulang lapisan saat halaman
+ * SPA mengganti wadahnya, mematikan pilihan mencabut penanda
+ * dan memulihkan gaya wadah tanpa muat ulang.
  */
 object ChatTint {
     const val STYLE_ID = "multy-chat-tint"
 
-    /** Pemilih yang boleh disentuh lapisan. Dikunci unit test. */
-    val ALLOWED_SELECTORS = setOf(
-        "html", "body", "main", "[role=\"main\"]",
-        "textarea:focus", "input[type=\"text\"]:focus",
-        "[contenteditable=\"true\"]:focus",
-    )
+    /** Ambang wadah besar, dikunci unit test. */
+    const val MIN_WIDTH_RATIO = 0.5
+    const val MIN_HEIGHT_RATIO = 0.4
+    const val MAX_CHANNEL_DIFF = 28
 
     fun isMuseHost(host: String?): Boolean {
         val h = host?.lowercase() ?: return false
@@ -56,20 +53,26 @@ object ChatTint {
         return "rgba($r,$g,$b,$alpha)"
     }
 
+    /** Hentian gradasi chat: cukup kuat terlihat, tetap terbaca. */
+    fun gradientStops(v: ThemeVariant): List<Int> =
+        if (v.dark) v.bgStops.toList()
+        else listOf(v.chipBg, v.bgStops[1], v.chipBg, v.bgStops[3 % v.bgStops.size])
+
+    fun gradient(v: ThemeVariant): String =
+        "linear-gradient(160deg," +
+            gradientStops(v).joinToString(",") { hex(it) } + ")"
+
     /**
-     * CSS lapisan warna untuk satu varian tema. Murni, teruji unit.
-     * Hanya latar halaman + permukaan besar transparan + aksen garis
-     * fokus. Tidak ada warna teks, tidak ada latar wadah pesan.
+     * CSS dasar lapisan. Hanya latar halaman + aksen garis fokus;
+     * transparansi wadah besar dilakukan skrip terukur, bukan
+     * pemilih kelas.
      */
     fun css(v: ThemeVariant): String {
-        val bg = v.bgStops.joinToString(",") { hex(it) }
         val accentLine = rgba(v.accent, 0.65)
         return """
             html,body{
-              background:linear-gradient(160deg,$bg) !important;
-            }
-            main,[role="main"]{
-              background:transparent !important;
+              background:${gradient(v)} !important;
+              background-attachment:fixed !important;
             }
             textarea:focus,input[type="text"]:focus,[contenteditable="true"]:focus{
               border-color:$accentLine !important;
@@ -83,11 +86,9 @@ object ChatTint {
             .replace("\n", "\\n") + "'"
 
     /**
-     * Skrip pasang/ganti lapisan untuk satu palet. Varian terang atau
-     * gelap dipilih di halaman dari warna latar Muse yang sedang
-     * tampil, supaya teks asli Muse tetap terbaca. Idempoten: satu
-     * penanda dipakai ulang. Berhenti bersih bila bukan muse.ai atau
-     * struktur halaman tidak dikenal.
+     * Skrip pasang/ganti lapisan untuk satu palet. Mengukur wadah
+     * besar opak sewarna latar halaman dan mentransparankannya;
+     * menyimpan gaya asli tiap wadah untuk dipulihkan persis.
      */
     fun applyScript(palette: AppPalette): String {
         val light = jsString(css(palette.light))
@@ -98,42 +99,111 @@ object ChatTint {
                 var h=(location.hostname||'').toLowerCase();
                 if(h!=='muse.ai' && !h.endsWith('.muse.ai')) return 'skip-host';
                 if(!document.head || !document.body) return 'skip-structure';
-                var el=document.getElementById('$STYLE_ID');
-                if(el && el.parentNode) el.parentNode.removeChild(el);
-                function lum(c){
+                function restore(){
+                  var marked=document.querySelectorAll('[data-multy-tint]');
+                  for(var i=0;i<marked.length;i++){
+                    var e=marked[i];
+                    var orig=e.getAttribute('data-multy-tint');
+                    if(orig) e.style.cssText=orig;
+                    else e.removeAttribute('style');
+                    e.removeAttribute('data-multy-tint');
+                  }
+                }
+                var old=document.getElementById('$STYLE_ID');
+                if(old && old.parentNode) old.parentNode.removeChild(old);
+                restore();
+                window.__multyTintBase=null;
+                function parse(c){
                   var m=/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/.exec(c||'');
-                  if(!m) return -1;
-                  if(m[4]!==undefined && parseFloat(m[4])===0) return -1;
-                  return (0.299*m[1]+0.587*m[2]+0.114*m[3])/255;
+                  if(!m) return null;
+                  var a=m[4]===undefined?1:parseFloat(m[4]);
+                  return {r:+m[1],g:+m[2],b:+m[3],a:a};
                 }
-                var pageDark=null;
-                var cands=[document.querySelector('main'),document.body,document.documentElement];
-                for(var i=0;i<cands.length;i++){
-                  if(!cands[i]) continue;
-                  var l=lum(getComputedStyle(cands[i]).backgroundColor);
-                  if(l>=0){ pageDark=l<0.5; break; }
+                function lum(c){return (0.299*c.r+0.587*c.g+0.114*c.b)/255;}
+                function bigEnough(e){
+                  var r=e.getBoundingClientRect();
+                  var vw=window.innerWidth||1, vh=window.innerHeight||1;
+                  var wide=r.width>=vw*$MIN_WIDTH_RATIO && r.height>=vh*$MIN_HEIGHT_RATIO;
+                  var tall=r.height>=vh*0.8 && r.width>=40;
+                  return wide||tall;
                 }
-                if(pageDark===null){
-                  pageDark=!!(window.matchMedia &&
+                function paint(){
+                  var base=null;
+                  var els=document.body.querySelectorAll('*');
+                  var cands=[];
+                  for(var i=0;i<els.length && cands.length<400;i++){
+                    var e=els[i];
+                    if(e.id==='$STYLE_ID') continue;
+                    if(!bigEnough(e)) continue;
+                    var cs=getComputedStyle(e);
+                    if(cs.backgroundImage && cs.backgroundImage!=='none') continue;
+                    var col=parse(cs.backgroundColor);
+                    if(!col || col.a<0.9) continue;
+                    cands.push({e:e,col:col,area:e.getBoundingClientRect().width*e.getBoundingClientRect().height});
+                  }
+                  cands.sort(function(x,y){return y.area-x.area;});
+                  if(window.__multyTintBase) base=window.__multyTintBase;
+                  else if(cands.length){ base=cands[0].col; window.__multyTintBase=base; }
+                  if(!base){
+                    var bc=parse(getComputedStyle(document.body).backgroundColor);
+                    if(bc && bc.a>=0.9) base=bc;
+                  }
+                  var pageDark;
+                  if(base) pageDark=lum(base)<0.5;
+                  else pageDark=!!(window.matchMedia &&
                     window.matchMedia('(prefers-color-scheme: dark)').matches);
+                  var el=document.getElementById('$STYLE_ID');
+                  if(!el){
+                    el=document.createElement('style');
+                    el.id='$STYLE_ID';
+                    document.head.appendChild(el);
+                  }
+                  el.textContent=pageDark ? $dark : $light;
+                  var done=0;
+                  if(base){
+                    for(var j=0;j<cands.length && done<40;j++){
+                      var c=cands[j];
+                      if(Math.abs(c.col.r-base.r)>$MAX_CHANNEL_DIFF) continue;
+                      if(Math.abs(c.col.g-base.g)>$MAX_CHANNEL_DIFF) continue;
+                      if(Math.abs(c.col.b-base.b)>$MAX_CHANNEL_DIFF) continue;
+                      if(c.e.hasAttribute('data-multy-tint')) continue;
+                      c.e.setAttribute('data-multy-tint', c.e.style.cssText||'');
+                      c.e.style.setProperty('background','transparent','important');
+                      done++;
+                    }
+                  }
+                  return (pageDark?'applied-dark':'applied-light')+':'+done;
                 }
-                var css=pageDark ? $dark : $light;
-                el=document.createElement('style');
-                el.id='$STYLE_ID';
-                el.textContent=css;
-                document.head.appendChild(el);
-                return pageDark ? 'applied-dark' : 'applied-light';
+                var result=paint();
+                if(window.__multyTintObs) window.__multyTintObs.disconnect();
+                var timer=null;
+                var obs=new MutationObserver(function(){
+                  if(timer) clearTimeout(timer);
+                  timer=setTimeout(function(){ try{paint();}catch(e){} },300);
+                });
+                obs.observe(document.body,{childList:true,subtree:true});
+                window.__multyTintObs=obs;
+                return result;
               }catch(e){ return 'error'; }
             })();
         """.trimIndent()
     }
 
-    /** Skrip cabut lapisan: tampilan asli Muse kembali, tanpa muat ulang. */
+    /** Skrip cabut lapisan: penanda, pengamat, dan gaya wadah dipulihkan. */
     fun removeScript(): String = """
         (function(){
           try{
+            if(window.__multyTintObs){window.__multyTintObs.disconnect();window.__multyTintObs=null;} window.__multyTintBase=null;
             var el=document.getElementById('$STYLE_ID');
             if(el && el.parentNode) el.parentNode.removeChild(el);
+            var marked=document.querySelectorAll('[data-multy-tint]');
+            for(var i=0;i<marked.length;i++){
+              var e=marked[i];
+              var orig=e.getAttribute('data-multy-tint');
+              if(orig) e.style.cssText=orig;
+              else e.removeAttribute('style');
+              e.removeAttribute('data-multy-tint');
+            }
             return 'removed';
           }catch(e){ return 'error'; }
         })();
