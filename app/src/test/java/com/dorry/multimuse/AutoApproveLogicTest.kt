@@ -200,6 +200,26 @@ class AutoApproveLogicTest {
         assertNull(AutoApproveLogic.classify("Allow Muse to save the email draft in Gmail? Allow once Deny"))
     }
 
+@Test
+    fun githubPushAutoButForcePushManual() {
+        // Push/commit biasa ke GitHub: boleh, aturan Seed 25 Des 05.35.
+        assertTrue(auto("Allow Muse to run git push to GitHub? Allow once Deny"))
+        assertTrue(auto("Izinkan Muse push aplikasi ke GitHub? Izinkan sekali Tolak"))
+        assertTrue(auto("Allow Muse to run command git push origin main to github.com/seed949/muse-multi-hp? Allow once Deny"))
+        assertTrue(auto("Allow Muse to commit and push the update to github.com? Allow once Deny"))
+        // Force-push menimpa riwayat: bisa rugi, selalu manual.
+        assertNull(AutoApproveLogic.classify("Allow Muse to run git push --force to github.com? Allow once Deny"))
+        assertNull(AutoApproveLogic.classify("Allow Muse to force push to GitHub? Allow once Deny"))
+        assertNull(AutoApproveLogic.classify("Izinkan Muse push paksa ke GitHub? Izinkan sekali Tolak"))
+        // Hapus lewat push, uang, sandi: garis merah tetap menang.
+        assertNull(AutoApproveLogic.classify("Allow Muse to run git push --delete origin branch on github.com? Allow once Deny"))
+        assertNull(AutoApproveLogic.classify("Allow Muse to push and pay the GitHub billing invoice? Allow once Deny"))
+        assertNull(AutoApproveLogic.classify("Allow Muse to push the password file to github.com? Allow once Deny"))
+        // Push tanpa penanda GitHub tidak otomatis; gabung tetap manual.
+        assertFalse(auto("Allow Muse to run git push to the server? Allow once Deny"))
+        assertNull(AutoApproveLogic.classify("Allow Muse to merge and push on github.com? Allow once Deny"))
+    }
+
     @Test
     fun slotContextRecognizesAllowedAccount() {
         // Kartu tidak menyebut akun, tapi slotnya slot akun boleh.
