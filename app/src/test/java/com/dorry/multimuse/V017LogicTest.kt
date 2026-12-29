@@ -252,6 +252,29 @@ class KeepAliveLogicTest {
             KeepAliveLogic.NORMAL_SLEEP_MS, KeepAliveLogic.sleepDelayMs(5, opened),
         )
     }
+
+    @org.junit.Test
+    fun sleepDeferredWhileApprovalCardWaitingBounded() {
+        // Slot latar dengan kartu menunggu tidak dibunuh prosesnya
+        // selagi auto-approve hidup, tapi penundaan dibatasi supaya
+        // kartu manual yang tidak pernah dijawab tidak menahan RAM
+        // selamanya.
+        org.junit.Assert.assertTrue(
+            KeepAliveLogic.shouldDeferSleep(masterOn = true, waitingCards = 1, deferrals = 0),
+        )
+        org.junit.Assert.assertFalse(
+            KeepAliveLogic.shouldDeferSleep(masterOn = false, waitingCards = 1, deferrals = 0),
+        )
+        org.junit.Assert.assertFalse(
+            KeepAliveLogic.shouldDeferSleep(masterOn = true, waitingCards = 0, deferrals = 0),
+        )
+        org.junit.Assert.assertFalse(
+            KeepAliveLogic.shouldDeferSleep(
+                masterOn = true, waitingCards = 1,
+                deferrals = KeepAliveLogic.MAX_SLEEP_DEFERRALS,
+            ),
+        )
+    }
 }
 
 class PasteLogicV017Test {

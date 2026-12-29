@@ -84,6 +84,8 @@ object AutoApproveLogic {
     /** Log aktivitas terakhir yang disimpan & ditampilkan. */
     const val MAX_LOG = 200
     const val MAX_RULES = 100
+    /** Kegagalan klik yang sama hanya dicatat sekali dalam jeda ini. */
+    const val FAILURE_LOG_GAP_MS = 5 * 60_000L
 
     // Uang: Seed keluar uang. Ada satu saja = manual, apa pun akunnya.
     private val MONEY = listOf(
@@ -98,7 +100,8 @@ object AutoApproveLogic {
 
     // Rugi: Seed bisa rugi / kehilangan. Ada satu saja = manual.
     private val LOSS = listOf(
-        "delete", "deleting", "hapus", "menghapus", "hapus permanen",
+        "delete", "deletes", "deleting", "hapus", "menghapus",
+        "dihapus", "hapus permanen",
         "remove account", "tutup akun", "deactivate", "nonaktifkan akun",
         "password", "kata sandi", "sandi", "otp", "2fa",
         "kode verifikasi", "verification code", "credential",
@@ -108,7 +111,7 @@ object AutoApproveLogic {
 
     // Akun pengecualian: tetap minta izin Seed, login pun tidak auto.
     private val EXCEPTION = listOf(
-        "facebook", "meta.com", "instagram", "threads.net", "threads",
+        "facebook", "meta.com", "meta", "instagram", "threads.net", "threads",
         "shopee", "gmail", "mail.google", "outlook", "yahoo mail",
         "akun utama", "email", "e-mail",
     )
@@ -135,8 +138,11 @@ object AutoApproveLogic {
     // Aksi tulis yang tetap manual apa pun akunnya (kirim ke orang,
     // gabung, pasang, beri izin, pindah/ganti nama).
     private val HARD_WRITE = listOf(
-        "send", "sending", "kirim", "mengirim", "message", "messaging",
-        "pesan", "share", "sharing", "bagikan", "berbagi",
+        // "message"/"pesan" sebagai kata benda tidak memblokir:
+        // "commit message" di kartu push GitHub itu biasa. Aksi
+        // mengirimnya tetap tertangkap send/kirim/mengirim.
+        "send", "sending", "kirim", "mengirim", "messaging",
+        "share", "sharing", "bagikan", "berbagi",
         "invite", "undang", "merge", "install", "pasang",
         "follow", "ikuti", "grant", "remove", "move",
         "rename", "ganti nama",
@@ -170,13 +176,13 @@ object AutoApproveLogic {
     private fun normalize(text: String): String =
         text.lowercase().replace(Regex("\\s+"), " ").trim()
 
-    /** Judul kartu = bagian sebelum "?" / kalimat pertama, maks 160 char. */
+    /** Judul kartu = bagian sebelum "?" / kalimat pertama, maks 240 char. */
     private fun headline(summary: String): String {
         val clean = summary.replace(Regex("\\s+"), " ").trim()
         val cut = listOf(clean.indexOf('?'), clean.indexOf(". "))
             .filter { it > 0 }.minOrNull()
         val head = if (cut != null) clean.substring(0, cut) else clean
-        return head.take(160).trim()
+        return head.take(240).trim()
     }
 
     private fun containsWord(text: String, words: List<String>): Boolean =
@@ -212,8 +218,20 @@ object AutoApproveLogic {
      */
     private fun accountOf(
         norm: String, contextNorm: String, domains: List<String>,
-    ): String? = allowedMarker(norm) ?: allowedDomain(domains)
-        ?: allowedMarker(contextNorm)
+    ): String? {
+        allowedMarker(norm)?.let { return it }
+        allowedDomain(domains)?.let { return it }
+        // Situs asing yang disebut terang-terangan di kartu tidak
+        // mewarisi izin slot akun boleh: situs baru tetap menunggu
+        // aturan percaya. muse.ai adalah rumah kartunya sendiri,
+        // bukan situs tujuan.
+        val foreign = domains.any { d ->
+            val bare = d.removePrefix("www.")
+            bare != "muse.ai" && !bare.endsWith(".muse.ai")
+        }
+        if (foreign) return null
+        return allowedMarker(contextNorm)
+    }
 
     private fun actionKey(norm: String): String = norm
         .removePrefix("allow ").removePrefix("izinkan ")
@@ -227,19 +245,27 @@ object AutoApproveLogic {
         val groups = listOf(
             "upload" to listOf("upload", "uploading", "unggah", "mengunggah"),
             "post" to listOf("post", "posting", "publish", "publishing",
-                "terbitkan", "publikasi"),
+                "terbitkan", "publikasi", "memposting", "memposkan"),
             "comment" to listOf("comment", "commenting", "komen",
-                "komentar", "reply", "balas", "membalas"),
-            "login" to listOf("login", "log in", "sign in", "masuk akun"),
+                "komentar", "mengomentari", "reply", "balas", "membalas"),
+            "login" to listOf("login", "log in", "sign in", "masuk akun",
+                "masuk ke", "masuk"),
             "like" to listOf("like", "suka"),
             "create" to listOf("create", "buat", "membuat"),
             "edit" to listOf("edit", "update", "change", "ubah",
-                "mengubah", "modify"),
+                "mengubah", "modify", "memperbarui", "perbarui",
+                "memperbaharui"),
             "add" to listOf("add", "tambah", "menambah"),
             "save" to listOf("save", "simpan"),
             "download" to listOf("download", "unduh"),
             "write" to listOf("write", "tulis", "menulis"),
-            "push" to listOf("push", "commit"),
+            "push" to listOf("push", "commit", "mendorong"),
+            // Kartu nyata sering berbunyi "run/execute a command"
+            // atau "menjalankan perintah" tanpa kata push. Jenis ini
+            // hanya jalan otomatis untuk akun boleh/aturan percaya;
+            // garis merah seluruh ringkasan tetap di atasnya.
+            "run" to listOf("run", "execute", "command", "menjalankan",
+                "jalankan", "eksekusi", "mengeksekusi", "perintah"),
             "open" to SITE_VERBS,
             "read" to READ_VERBS,
         )
@@ -279,23 +305,28 @@ object AutoApproveLogic {
         }
         val head = headline(summary)
         val norm = normalize(head)
+        // Garis merah disaring dari SELURUH ringkasan kartu, bukan
+        // hanya headline: rincian sesudah kalimat pertama (force,
+        // hapus, bayar, email) tidak boleh lolos di belakang
+        // headline yang bersih. Jenis aksi/akun tetap dari headline.
+        val wholeNorm = normalize(summary).take(1000)
         val contextNorm = normalize(slotContext.orEmpty())
         if (norm.length < 8) {
             return blocked("Tidak otomatis: teks kartu terlalu pendek, jenisnya tidak pasti.")
         }
-        if (containsWord(norm, MONEY) || MONEY_AMOUNT.containsMatchIn(norm)) {
+        if (containsWord(wholeNorm, MONEY) || MONEY_AMOUNT.containsMatchIn(wholeNorm)) {
             return blocked(
                 "Tidak otomatis: ada unsur uang/pembayaran — garis merah, " +
                     "selalu kamu putuskan manual.",
             )
         }
-        if (containsWord(norm, LOSS)) {
+        if (containsWord(wholeNorm, LOSS)) {
             return blocked(
                 "Tidak otomatis: ada unsur rugi/kehilangan (hapus, kata " +
                     "sandi/OTP, pencairan, identitas) — garis merah.",
             )
         }
-        if (containsWord(norm, listOf("force", "paksa"))) {
+        if (containsWord(wholeNorm, listOf("force", "paksa"))) {
             // Force-push menimpa riwayat repo: bisa rugi, selalu manual.
             // Push/commit biasa ke GitHub tetap boleh (aturan Seed).
             return blocked(
@@ -303,7 +334,7 @@ object AutoApproveLogic {
                     "menimpa riwayat) — selalu kamu putuskan manual.",
             )
         }
-        if (containsWord(norm, EXCEPTION) ||
+        if (containsWord(wholeNorm, EXCEPTION) ||
             (contextNorm.isNotEmpty() && containsWord(contextNorm, EXCEPTION) &&
                 allowedMarker(norm) == null)
         ) {
@@ -312,7 +343,7 @@ object AutoApproveLogic {
                     "Facebook/Meta, pencairan) tetap minta izinmu.",
             )
         }
-        if (containsWord(norm, HARD_WRITE)) {
+        if (containsWord(wholeNorm, HARD_WRITE)) {
             return blocked(
                 "Tidak otomatis: jenis aksinya di luar sepele (kirim/" +
                     "bagikan/gabung/pasang/beri izin) — tetap manual.",
@@ -542,6 +573,24 @@ object AutoApproveLogic {
                 result = cleanField(p[3]),
             )
         }.sortedByDescending { it.atMs }.take(MAX_LOG).toList()
+    }
+
+    /**
+     * Laporan aktivitas: keberhasilan selalu dicatat. Kegagalan klik
+     * yang sama (label + hasil sama) hanya sekali per
+     * [FAILURE_LOG_GAP_MS] supaya percobaan ulang tiap cooldown
+     * tidak memenuhi log dan mendorong laporan berhasil keluar.
+     */
+    fun shouldLogResult(
+        existing: List<AutoLogEntry>,
+        entry: AutoLogEntry,
+    ): Boolean {
+        if (entry.result == "disetujui otomatis") return true
+        return existing.none {
+            it.slot == entry.slot && it.label == entry.label &&
+                it.result == entry.result &&
+                entry.atMs - it.atMs in 0 until FAILURE_LOG_GAP_MS
+        }
     }
 
     fun appendLog(

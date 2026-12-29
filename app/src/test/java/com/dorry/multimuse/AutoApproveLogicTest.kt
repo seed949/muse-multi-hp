@@ -221,6 +221,69 @@ class AutoApproveLogicTest {
     }
 
     @Test
+    fun realCardHeadlinesGitHubRunAndIndonesianVerbs() {
+        // Headline kartu nyata: run/command tanpa kata push, dan
+        // tujuan berbahasa Indonesia ("mendorong", "memperbarui",
+        // "menjalankan") — dulu jenis aksinya tidak dikenali
+        // sehingga kartu GitHub yang jelas gugur diam-diam.
+        assertTrue(auto("Allow Muse to run a command on github.com/seed949/muse-multi-hp? Allow once Deny"))
+        assertTrue(auto("Allow Muse to execute the update for github.com/seed949/muse-multi-hp? Allow once Deny"))
+        assertTrue(auto("Bujel ingin mendorong perubahan ke repositori GitHub muse-multi-hp di cabang main. Allow once Deny"))
+        assertTrue(auto("Bujel ingin menjalankan perintah git di github.com/seed949/muse-multi-hp. Allow once Deny"))
+        assertTrue(auto("Izinkan Muse memperbarui berkas di GitHub? Izinkan sekali Tolak"))
+        assertTrue(auto("Izinkan Muse masuk ke GitHub? Izinkan sekali Tolak"))
+        // Run tanpa penanda akun boleh tetap menunggu aturan percaya.
+        assertFalse(auto("Allow Muse to run a command on contoh.com? Allow once Deny"))
+        assertFalse(auto("Allow Muse to run git push to the server? Allow once Deny"))
+    }
+
+    @Test
+    fun redLinesScannedInWholeSummaryNotOnlyHeadline() {
+        // Garis merah di rincian sesudah kalimat pertama tetap
+        // memblokir — dulu hanya headline yang disaring, jadi
+        // rincian force-push/hapus/bayar bisa lolos di belakang
+        // headline push GitHub yang bersih.
+        assertNull(AutoApproveLogic.classify(
+            "Allow Muse to run git push to GitHub? This will force-push and overwrite history. Allow once Deny",
+        ))
+        assertNull(AutoApproveLogic.classify(
+            "Allow Muse to push to github.com? It also deletes the old branch. Allow once Deny",
+        ))
+        assertNull(AutoApproveLogic.classify(
+            "Bujel ingin mendorong perubahan ke GitHub. Termasuk menghapus cabang lama. Allow once Deny",
+        ))
+        assertNull(AutoApproveLogic.classify(
+            "Allow Muse to push to github.com? Billing payment is included. Allow once Deny",
+        ))
+    }
+
+    @Test
+    fun metaAloneIsExceptionAndForeignDomainOverridesSlotContext() {
+        // "Meta" tanpa .com tetap akun pengecualian.
+        assertNull(AutoApproveLogic.classify("Allow Muse to post to Meta? Allow once Deny"))
+        assertNull(AutoApproveLogic.classify(
+            "Allow Muse to post a video? Allow once Deny",
+            slotContext = "Meta utama",
+        ))
+        // Slot akun boleh tidak mewariskan izin ke situs asing yang
+        // disebut terang-terangan di kartu: situs baru tetap menunggu.
+        val foreign = AutoApproveLogic.classify(
+            "Allow Muse to upload a file to drive.google.com? Allow once Deny",
+            slotContext = "Low Budget kerja",
+        )
+        assertFalse(foreign!!.builtin)
+        assertFalse(
+            AutoApproveLogic.shouldAutoApprove(foreign, 1, emptyList(), on, 5_000L),
+        )
+        // Tanpa domain asing, konteks slot tetap dikenali seperti dulu.
+        val noDomain = AutoApproveLogic.classify(
+            "Allow Muse to upload a video? Allow once Deny",
+            slotContext = "Low Budget kerja",
+        )
+        assertTrue(noDomain!!.builtin)
+    }
+
+    @Test
     fun slotContextRecognizesAllowedAccount() {
         // Kartu tidak menyebut akun, tapi slotnya slot akun boleh.
         val card = AutoApproveLogic.classify(
@@ -345,6 +408,28 @@ class AutoApproveLogicTest {
             AutoApproveLogic.appendLog(emptyList(), many).size,
         )
         assertTrue(AutoApproveLogic.MAX_LOG >= 200)
+    }
+
+    @Test
+    fun repeatedClickFailureNotSpammedIntoLog() {
+        // Klik gagal dicoba lagi tiap cooldown; log aktivitas tidak
+        // boleh dipenuhi kegagalan yang sama sampai laporan berhasil
+        // terdorong keluar. Berhasil selalu dicatat.
+        val fail = AutoLogEntry(10_000L, 1, "push github", "tidak diklik: ambigu")
+        assertTrue(AutoApproveLogic.shouldLogResult(emptyList(), fail))
+        assertFalse(
+            AutoApproveLogic.shouldLogResult(
+                listOf(fail), fail.copy(atMs = 10_000L + 60_000L),
+            ),
+        )
+        assertTrue(
+            AutoApproveLogic.shouldLogResult(
+                listOf(fail),
+                fail.copy(atMs = 10_000L + AutoApproveLogic.FAILURE_LOG_GAP_MS),
+            ),
+        )
+        val ok = fail.copy(result = "disetujui otomatis", atMs = 11_000L)
+        assertTrue(AutoApproveLogic.shouldLogResult(listOf(fail), ok))
     }
 
     @Test

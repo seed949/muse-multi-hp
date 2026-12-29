@@ -286,9 +286,15 @@ open class SpaceActivity : Activity() {
                 "for(var i=0;i<btns.length;i++){var t=(btns[i].innerText||'')" +
                 ".trim().toLowerCase();" +
                 "if(!/^(approve|allow once|allow|setujui sekali|setujui|izinkan sekali|izinkan|ya,? lanjutkan)$/.test(t))continue;" +
-                "var el=btns[i];var card=null;" +
-                "for(var d=0;d<6&&el;d++){el=el.parentElement;" +
-                "if(el&&(el.innerText||'').trim().length>=20){card=el;break}}" +
+                "var el=btns[i];var card=null;var fallback=null;" +
+                // Naik sampai wadah yang memuat isi kartu, bukan
+                // hanya baris tombolnya ("Allow once Deny" saja
+                // tidak punya headline untuk disaring).
+                "for(var d=0;d<8&&el;d++){el=el.parentElement;if(!el)break;" +
+                "var tx=(el.innerText||'').replace(/\\s+/g,' ').trim();" +
+                "if(tx.length>=20&&!fallback)fallback=el;" +
+                "if(tx.length>=40||tx.indexOf('?')>=0){card=el;break}}" +
+                "if(!card)card=fallback;" +
                 "if(!card)continue;" +
                 "var txt=(card.innerText||'').replace(/\\s+/g,' ').trim();" +
                 "if(txt.length<20||seen[txt])continue;seen[txt]=1;" +
@@ -1121,9 +1127,29 @@ open class SpaceActivity : Activity() {
         return KeepAliveLogic.sleepDelayMs(slot, opened)
     }
 
+    /** Penundaan tidur karena kartu persetujuan menunggu. */
+    private var sleepDeferrals = 0
+
     private fun sleepNow() {
         if (isForeground || isFinishing) return
         if (downloader != null) {
+            sleepHandler.postDelayed(sleepRunnable, sleepDelayMs())
+            return
+        }
+        // Kartu menunggu + auto-approve hidup: proses jangan dibunuh
+        // dulu, polling-nya yang mengklik kartu itu. Dibatasi
+        // KeepAliveLogic.MAX_SLEEP_DEFERRALS kali.
+        val defer = try {
+            KeepAliveLogic.shouldDeferSleep(
+                masterOn = AutoApproveStore.state(this).masterOn,
+                waitingCards = ApprovalStore.readCards(this, slot).size,
+                deferrals = sleepDeferrals,
+            )
+        } catch (e: Exception) {
+            false
+        }
+        if (defer) {
+            sleepDeferrals++
             sleepHandler.postDelayed(sleepRunnable, sleepDelayMs())
             return
         }
@@ -1358,20 +1384,25 @@ open class SpaceActivity : Activity() {
                 ) { clickRaw ->
                     val result = clickRaw?.trim()?.trim('"') ?: "notfound"
                     // v0.18.6: kegagalan klik dicatat, tidak diam lagi.
-                    AutoApproveStore.appendLog(
-                        this,
-                        AutoLogEntry(
-                            atMs = System.currentTimeMillis(),
-                            slot = slot,
-                            label = classified.label,
-                            result = when (result) {
-                                "ok" -> "disetujui otomatis"
-                                "ambiguous" -> "tidak diklik: kartu ambigu"
-                                else -> "tidak diklik: tombol Allow sekali/" +
-                                    "Tolak tidak ditemukan di kartu"
-                            },
-                        ),
+                    // Kegagalan yang sama tidak diulang ke log tiap
+                    // cooldown supaya laporan aktivitas tidak penuh spam.
+                    val entry = AutoLogEntry(
+                        atMs = System.currentTimeMillis(),
+                        slot = slot,
+                        label = classified.label,
+                        result = when (result) {
+                            "ok" -> "disetujui otomatis"
+                            "ambiguous" -> "tidak diklik: kartu ambigu"
+                            else -> "tidak diklik: tombol Allow sekali/" +
+                                "Tolak tidak ditemukan di kartu"
+                        },
                     )
+                    if (AutoApproveLogic.shouldLogResult(
+                            AutoApproveStore.log(this), entry,
+                        )
+                    ) {
+                        AutoApproveStore.appendLog(this, entry)
+                    }
                     if (result == "ok") {
                         probeApprovals()
                         probeQuotaAndTasks()

@@ -335,4 +335,21 @@ object KeepAliveLogic {
 
     fun sleepDelayMs(slot: Int, lastOpenedBySlot: Map<Int, Long>): Long =
         if (slot in warmSlots(lastOpenedBySlot)) WARM_SLEEP_MS else NORMAL_SLEEP_MS
+
+    /** Batas penundaan tidur selagi kartu persetujuan menunggu. */
+    const val MAX_SLEEP_DEFERRALS = 12
+
+    /**
+     * Slot latar yang masih punya kartu persetujuan menunggu dan
+     * auto-approve hidup tidak dibunuh prosesnya dulu: proses mati
+     * berarti polling berhenti dan kartu tidak pernah diklik.
+     * Dibatasi [MAX_SLEEP_DEFERRALS] kali supaya kartu manual yang
+     * tidak pernah dijawab tidak menahan RAM selamanya.
+     */
+    fun shouldDeferSleep(
+        masterOn: Boolean,
+        waitingCards: Int,
+        deferrals: Int,
+    ): Boolean =
+        masterOn && waitingCards > 0 && deferrals < MAX_SLEEP_DEFERRALS
 }
