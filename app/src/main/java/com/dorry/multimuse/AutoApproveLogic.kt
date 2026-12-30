@@ -94,7 +94,10 @@ object AutoApproveLogic {
         "deposit", "top up", "topup", "transfer", "kirim uang",
         "place order", "place an order", "pay now", "payment", "pay",
         "paid", "billing", "invoice", "tagihan", "harga", "saldo",
-        "shopeepay",
+        "shopeepay", "subscription", "langganan", "berlangganan",
+        "donate", "donation", "donasi", "credit card", "kartu kredit",
+        "debit card", "kartu debit", "order now", "upgrade plan",
+        "dana", "ovo", "gopay",
     )
     private val MONEY_AMOUNT = Regex("""(?i)\b(rp\.?|\$|usd)\s?\d""")
 
@@ -106,7 +109,10 @@ object AutoApproveLogic {
         "password", "kata sandi", "sandi", "otp", "2fa",
         "kode verifikasi", "verification code", "credential",
         "verifikasi identitas", "ktp", "nik", "npwp", "bank",
-        "rekening", "withdraw", "tarik dana", "pencairan", "cairkan",
+        "rekening", "withdraw", "withdrawal", "tarik dana", "pencairan", "cairkan",
+        "wipe", "erase", "close account", "revoke", "unlink",
+        "disconnect account", "permanently", "irreversible",
+        "tidak dapat dibatalkan", "reset akun",
     )
 
     // Akun pengecualian: tetap minta izin Seed, login pun tidak auto.
@@ -114,6 +120,15 @@ object AutoApproveLogic {
         "facebook", "meta.com", "meta", "instagram", "threads.net", "threads",
         "shopee", "gmail", "mail.google", "outlook", "yahoo mail",
         "akun utama", "email", "e-mail",
+        // Masuk lewat Google/Apple/Microsoft bisa berarti akun utama
+        // (Gmail dll): ambigu, selalu manual. Membuka google.com
+        // untuk cari tidak kena frasa ini.
+        "login with google", "log in with google", "sign in with google",
+        "masuk dengan google", "login google", "masuk google",
+        "login with apple", "log in with apple", "sign in with apple",
+        "masuk dengan apple",
+        "login with microsoft", "log in with microsoft",
+        "sign in with microsoft",
     )
 
     // Akun boleh bawaan Seed (upload/komen/login/posting/buka/baca).
@@ -123,6 +138,14 @@ object AutoApproveLogic {
     )
     private val ALLOWED_DOMAINS = listOf(
         "youtube.com", "tiktok.com", "zoyalink.com", "github.com",
+    )
+
+    // Situs/layanan asing yang disebut namanya tanpa domain: tidak
+    // mewarisi izin slot akun boleh, tetap menunggu aturan percaya.
+    private val FOREIGN_NAMED = listOf(
+        "tokopedia", "lazada", "blibli", "amazon", "paypal",
+        "discord", "telegram", "whatsapp", "netflix", "spotify",
+        "reddit", "twitter", "google", "microsoft", "apple",
     )
 
     // Aksi kerja sepele yang boleh untuk akun boleh / aturan percaya.
@@ -145,7 +168,8 @@ object AutoApproveLogic {
         "share", "sharing", "bagikan", "berbagi",
         "invite", "undang", "merge", "install", "pasang",
         "follow", "ikuti", "grant", "remove", "move",
-        "rename", "ganti nama",
+        "rename", "ganti nama", "dm", "direct message",
+        "call", "telepon", "menelepon",
     )
 
     // Kata kerja umum v0.18.6: TIDAK lagi memblokir mutlak. Dulu kata
@@ -219,6 +243,18 @@ object AutoApproveLogic {
     private fun accountOf(
         norm: String, contextNorm: String, domains: List<String>,
     ): String? {
+        // Domain asing yang disebut terang-terangan menang atas
+        // penanda akun boleh yang sekadar disebut di teks kartu:
+        // "upload ke evil.com untuk github" bukan aksi GitHub.
+        val foreignDomain = domains.any { d ->
+            val bare = d.removePrefix("www.")
+            bare != "muse.ai" && !bare.endsWith(".muse.ai") &&
+                ALLOWED_DOMAINS.none { bare == it || bare.endsWith(".$it") }
+        }
+        if (foreignDomain) return null
+        if (containsWord(norm, FOREIGN_NAMED) &&
+            allowedDomain(domains) == null
+        ) return null
         allowedMarker(norm)?.let { return it }
         allowedDomain(domains)?.let { return it }
         // Situs asing yang disebut terang-terangan di kartu tidak

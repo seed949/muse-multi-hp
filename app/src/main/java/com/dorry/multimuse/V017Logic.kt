@@ -263,7 +263,9 @@ object AutoBackupLogic {
 data class ApprovalCard(val slot: Int, val id: String, val summary: String)
 
 object ApprovalLogic {
-    const val MAX_SUMMARY_CHARS = 240
+    // Sama dengan batas probe DOM (400): memotong lebih pendek
+    // membuang rincian kartu sebelum saringan garis merah membacanya.
+    const val MAX_SUMMARY_CHARS = 400
     const val MAX_CARDS_PER_SLOT = 10
 
     /** Sidik jari stabil teks kartu (normalisasi spasi + huruf kecil). */

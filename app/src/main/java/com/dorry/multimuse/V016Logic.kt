@@ -195,18 +195,24 @@ object QuotaLogic {
         val base = when (tz.groupValues[1].uppercase()) {
             "WIB" -> 7; "WITA" -> 8; "WIT" -> 9; else -> 0
         }
-        val offsetHours = tz.groupValues[2].takeIf { it.isNotEmpty() }
+        val offsetMinutes = tz.groupValues[2].takeIf { it.isNotEmpty() }
             ?.let {
                 val sign = if (it.startsWith("-")) -1 else 1
-                sign * (it.drop(1).substringBefore(':').toIntOrNull() ?: 0)
+                val h = it.drop(1).substringBefore(':').toIntOrNull() ?: 0
+                val m = it.substringAfter(':', "0").toIntOrNull() ?: 0
+                sign * (h * 60 + m)
             } ?: 0
-        val from = base + offsetHours
-        if (from == 7) return reset.replace(tz.value, "WIB")
+        val fromMinutes = base * 60 + offsetMinutes
+        if (fromMinutes == 7 * 60) return reset.replace(tz.value, "WIB")
         val time = Regex("""\b(\d{1,2}):(\d{2})\b""").find(reset)
             ?: return reset
-        val hour = time.groupValues[1].toIntOrNull() ?: return reset
-        val minute = time.groupValues[2]
-        val shifted = hour + (7 - from)
+        val hour = time.groupValues[1].toIntOrNull()
+            ?.takeIf { it in 0..23 } ?: return reset
+        val minuteValue = time.groupValues[2].toIntOrNull()
+            ?.takeIf { it in 0..59 } ?: return reset
+        val shiftedMinutes = hour * 60 + minuteValue + (7 * 60 - fromMinutes)
+        val shifted = Math.floorDiv(shiftedMinutes, 60)
+        val minute = "%02d".format(Math.floorMod(shiftedMinutes, 60))
         val dayNote = when {
             shifted >= 24 -> " (hari berikutnya)"
             shifted < 0 -> " (hari sebelumnya)"
@@ -282,9 +288,11 @@ object QuotaLogic {
         return QuotaInfo(
             percentLeft = pct,
             resetText = parts[1],
-            readAtMs = parts[2].toLongOrNull() ?: 0L,
-            weeklyPercentLeft = parts.getOrNull(3)?.toDoubleOrNull(),
-            sessionPercentLeft = parts.getOrNull(4)?.toDoubleOrNull(),
+            readAtMs = parts[2].toLongOrNull()?.takeIf { it >= 0L } ?: 0L,
+            weeklyPercentLeft = parts.getOrNull(3)?.toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it in 0.0..100.0 },
+            sessionPercentLeft = parts.getOrNull(4)?.toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it in 0.0..100.0 },
             sessionResetText = parts.getOrNull(5).orEmpty(),
         )
     }

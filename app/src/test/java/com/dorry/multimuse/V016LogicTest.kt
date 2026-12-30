@@ -183,3 +183,4 @@ class V016LogicTest {
         assertEquals(10, com.dorry.multimuse.data.SpaceStore.MAX_SPACES)
     }
 }
+

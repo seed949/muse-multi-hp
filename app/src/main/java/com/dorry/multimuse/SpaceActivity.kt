@@ -498,6 +498,9 @@ open class SpaceActivity : Activity() {
     override fun onResume() {
         super.onResume()
         isForeground = true
+        // Kartu baru sesudah slot dibuka lagi berhak atas penundaan
+        // tidur penuh; jatah lama tidak boleh habis selamanya.
+        sleepDeferrals = 0
         sleepHandler.removeCallbacks(sleepRunnable)
         // v0.18.5: kembali ke depan = polling persetujuan langsung
         // cepat lagi, tidak menunggu sisa jeda lambat 30 detik.
@@ -1139,6 +1142,7 @@ open class SpaceActivity : Activity() {
         // Kartu menunggu + auto-approve hidup: proses jangan dibunuh
         // dulu, polling-nya yang mengklik kartu itu. Dibatasi
         // KeepAliveLogic.MAX_SLEEP_DEFERRALS kali.
+        if (ApprovalStore.readCards(this, slot).isEmpty()) sleepDeferrals = 0
         val defer = try {
             KeepAliveLogic.shouldDeferSleep(
                 masterOn = AutoApproveStore.state(this).masterOn,

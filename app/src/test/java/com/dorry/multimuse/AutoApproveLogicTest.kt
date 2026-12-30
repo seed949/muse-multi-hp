@@ -442,3 +442,4 @@ class AutoApproveLogicTest {
         assertFalse(AutoApproveLogic.isMuseOrigin(null))
     }
 }
+

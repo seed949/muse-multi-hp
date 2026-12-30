@@ -201,12 +201,27 @@ object ChatTint {
                 }
                 var result=paint();
                 if(window.__multyTintObs) window.__multyTintObs.disconnect();
+                if(window.__multyTintThemeObs) window.__multyTintThemeObs.disconnect();
                 var timer=null;
                 var obs=new MutationObserver(function(){
                   if(timer) clearTimeout(timer);
                   timer=setTimeout(function(){ try{paint();}catch(e){} },300);
                 });
                 obs.observe(document.body,{childList:true,subtree:true});
+                // Ganti terang/gelap halaman mengubah class/style
+                // html/body: warna dasar lama tidak boleh dipakai lagi,
+                // wadah lama dipulihkan lalu diukur ulang dari awal.
+                var themeObs=new MutationObserver(function(){
+                  if(timer) clearTimeout(timer);
+                  timer=setTimeout(function(){
+                    try{restore();window.__multyTintBase=null;paint();}catch(e){}
+                  },300);
+                });
+                themeObs.observe(document.documentElement,
+                  {attributes:true,attributeFilter:['class','style','data-theme']});
+                themeObs.observe(document.body,
+                  {attributes:true,attributeFilter:['class','style','data-theme']});
+                window.__multyTintThemeObs=themeObs;
                 window.__multyTintObs=obs;
                 return result;
               }catch(e){ return 'error'; }
@@ -302,7 +317,8 @@ object ChatTint {
     fun removeScript(): String = """
         (function(){
           try{
-            if(window.__multyTintObs){window.__multyTintObs.disconnect();window.__multyTintObs=null;} window.__multyTintBase=null;
+            if(window.__multyTintObs){window.__multyTintObs.disconnect();window.__multyTintObs=null;}
+            if(window.__multyTintThemeObs){window.__multyTintThemeObs.disconnect();window.__multyTintThemeObs=null;} window.__multyTintBase=null;
             if(window.__multyViewObs){window.__multyViewObs.disconnect();window.__multyViewObs=null;}
             var el=document.getElementById('$STYLE_ID');
             if(el && el.parentNode) el.parentNode.removeChild(el);

@@ -2416,7 +2416,7 @@ class MainActivity : Activity() {
                 } else {
                     json
                 }
-                val written = contentResolver.openOutputStream(uri)?.use { out ->
+                val written = contentResolver.openOutputStream(uri, "wt")?.use { out ->
                     out.write(text.toByteArray(Charsets.UTF_8))
                     true
                 } ?: false
@@ -2584,7 +2584,9 @@ class MainActivity : Activity() {
                 // Jaring pengaman: keadaan sekarang sebelum diganti.
                 try {
                     java.io.File(filesDir, "before-restore.json").writeText(
-                        SpaceBackup.buildJson(this, includeProxy = true).toString(2),
+                        // Jaring pengaman tanpa sandi proxy: file ini polos di
+                        // penyimpanan aplikasi, jangan simpan rahasia di sana.
+                        SpaceBackup.buildJson(this, includeProxy = false).toString(2),
                     )
                 } catch (e: Exception) { /* jaring gagal tidak membatalkan restore */ }
                 SpaceStore.save(this, restored)
@@ -2695,8 +2697,18 @@ class MainActivity : Activity() {
                 } else {
                     val docUri = android.provider.DocumentsContract
                         .buildDocumentUriUsingTree(tree, id)
-                    contentResolver.openInputStream(docUri)?.use {
-                        it.readBytes().toString(Charsets.UTF_8)
+                    contentResolver.openInputStream(docUri)?.use { input ->
+                        // Batas sama dengan pulihkan manual: cadangan sah
+                        // kecil, file raksasa ditolak sebelum memenuhi memori.
+                        val buf = ByteArray(2 * 1024 * 1024 + 1)
+                        var total = 0
+                        while (total < buf.size) {
+                            val n = input.read(buf, total, buf.size - total)
+                            if (n < 0) break
+                            total += n
+                        }
+                        if (total >= buf.size) null
+                        else String(buf, 0, total, Charsets.UTF_8)
                     }
                 }
             } catch (e: Exception) {
