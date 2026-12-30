@@ -18,6 +18,9 @@ data class ProxyConf(
     val password: String?,
 )
 
+/** Hasil dialog proxy empat kolom: [conf] null + [error] null = proxy dimatikan. */
+data class ProxyFieldResult(val conf: ProxyConf?, val error: String?)
+
 object ProxyLogic {
     private val SCHEMES = setOf("http", "https", "socks5", "socks4", "socks")
 
@@ -54,6 +57,100 @@ object ProxyLogic {
         if (host.isEmpty() || host.any { it.isWhitespace() }) return null
         if (port !in 1..65535) return null
         return ProxyConf(scheme, host, port, username, password)
+    }
+
+    /**
+     * v0.19.6: dialog proxy empat kolom terpisah (host, username,
+     * port, password) — bukan satu kolom alamat gabungan. Format
+     * gabungan lama (host:port:user:pass dari penyedia proxy, atau
+     * user:pass@host:port) gampang salah parse sehingga username/
+     * password tidak pernah tersimpan dan proxy berlogin menolak.
+     *
+     * Migrasi data lama aman: [current] dipecah ke empat kolom oleh
+     * dialog; password lama tidak ditampilkan, kolom password kosong
+     * dengan username yang sama berarti password lama tetap dipakai.
+     * Semua kolom kosong = proxy dimatikan.
+     */
+    fun fromFields(
+        scheme: String,
+        host: String,
+        username: String,
+        portText: String,
+        password: String,
+        current: ProxyConf?,
+    ): ProxyFieldResult {
+        val cleanHost = host.trim().lowercase().removeSuffix(".")
+        val cleanUser = username.trim()
+        val cleanPort = portText.trim()
+        // Password tidak di-trim: spasi bisa bagian password asli.
+        val hasPassword = password.isNotEmpty()
+        if (cleanHost.isEmpty() && cleanUser.isEmpty() &&
+            cleanPort.isEmpty() && !hasPassword
+        ) {
+            return ProxyFieldResult(null, null)
+        }
+        if (cleanHost.isEmpty()) {
+            return ProxyFieldResult(null, "Host proxy masih kosong.")
+        }
+        if (cleanHost.any { it.isWhitespace() } ||
+            cleanHost.contains("://") || cleanHost.contains('@') ||
+            cleanHost.contains('/') || cleanHost.contains(':')
+        ) {
+            return ProxyFieldResult(
+                null,
+                "Host cukup nama/IP proxy saja — tanpa http://, " +
+                    "tanpa port, tanpa username. Port dan login ada " +
+                    "kolomnya sendiri.",
+            )
+        }
+        if (cleanPort.isEmpty()) {
+            return ProxyFieldResult(null, "Port proxy masih kosong.")
+        }
+        val port = cleanPort.toIntOrNull()
+        if (port == null || port !in 1..65535) {
+            return ProxyFieldResult(null, "Port harus angka 1–65535.")
+        }
+        if (cleanUser.isEmpty() && hasPassword) {
+            return ProxyFieldResult(
+                null,
+                "Password terisi tapi username kosong — isi username-nya juga.",
+            )
+        }
+        val cleanScheme = scheme.trim().lowercase()
+        if (cleanScheme !in SCHEMES) {
+            return ProxyFieldResult(null, "Jenis proxy tidak dikenal.")
+        }
+        val keptPassword = when {
+            hasPassword -> password
+            cleanUser.isNotEmpty() && current != null &&
+                current.username == cleanUser -> current.password
+            else -> null
+        }
+        return ProxyFieldResult(
+            ProxyConf(
+                cleanScheme, cleanHost, port,
+                cleanUser.ifEmpty { null }, keptPassword,
+            ),
+            null,
+        )
+    }
+
+    private fun normalizeHost(host: String?): String =
+        host.orEmpty().trim().lowercase()
+            .removePrefix("[").removeSuffix("]")
+            .removeSuffix(".")
+
+    /**
+     * Boleh menjawab tantangan login HTTP dengan username/password
+     * proxy slot ini? Hanya bila host yang meminta persis host proxy
+     * slot ini (huruf besar/kecil dan titik akhir tidak dihitung) —
+     * password proxy tidak pernah bocor ke host lain, termasuk
+     * subdomain host proxy. Tanpa username tidak ada yang dijawab.
+     */
+    fun shouldAnswerAuth(proxy: ProxyConf?, host: String?): Boolean {
+        if (proxy == null || proxy.username.isNullOrEmpty()) return false
+        val asked = normalizeHost(host)
+        return asked.isNotEmpty() && asked == normalizeHost(proxy.host)
     }
 
     private fun decode(s: String): String =

@@ -613,6 +613,16 @@ open class SpaceActivity : Activity() {
         wv.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
                 progressBar.visibility = View.GONE
+                // Halaman lain yang sukses dimuat membersihkan layar
+                // error lama; URL yang sama adalah halaman error
+                // internal untuk kegagalan yang sama, tetap tampil.
+                if (crashView.visibility == View.VISIBLE &&
+                    PageErrorLogic.shouldClearErrorView(url, lastErrorUrl)
+                ) {
+                    crashView.visibility = View.GONE
+                    webViewContainer.visibility = View.VISIBLE
+                    lastErrorUrl = null
+                }
                 updateLoginStatus()
                 updateReturnButton(url)
                 // v0.16.2: catat Blob halaman + tunda revokeObjectURL,
@@ -646,6 +656,7 @@ open class SpaceActivity : Activity() {
             ) {
                 if (!request.isForMainFrame) return
                 val code = error.errorCode
+                lastErrorUrl = request.url?.toString()
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     progressBar.visibility = View.GONE
@@ -663,6 +674,10 @@ open class SpaceActivity : Activity() {
                 error: SslError,
             ) {
                 handler.cancel()
+                // Subresource ber-SSL rusak dibatalkan diam-diam;
+                // hanya halaman utama yang menampilkan layar error.
+                if (!PageErrorLogic.isMainFrameSsl(error.url, view.url)) return
+                lastErrorUrl = error.url
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     progressBar.visibility = View.GONE
@@ -675,7 +690,17 @@ open class SpaceActivity : Activity() {
                 }
             }
 
-            /** Proxy berpassword minta login — jawab dari simpanan terenkripsi slot ini. */
+            /**
+             * Proxy berlogin minta username/password (tantangan 407):
+             * ProxyConfig hanya membawa host:port, kredensial dijawab
+             * di sini dari simpanan terenkripsi slot ini saja.
+             * v0.19.6: perbandingan host ternormalisasi (huruf
+             * besar/kecil, titik akhir) — dulu persis huruf, jadi
+             * host yang diketik berhuruf besar tidak pernah cocok dan
+             * proxy menolak sampai halaman "Ada masalah". Host lain
+             * (termasuk subdomain proxy) selalu dibatalkan supaya
+             * password proxy tidak bocor; password tidak pernah di-log.
+             */
             override fun onReceivedHttpAuthRequest(
                 view: WebView,
                 handler: HttpAuthHandler,
@@ -683,7 +708,7 @@ open class SpaceActivity : Activity() {
                 realm: String,
             ) {
                 val proxy = slotProxy
-                if (proxy != null && host == proxy.host && !proxy.username.isNullOrEmpty()) {
+                if (proxy != null && ProxyLogic.shouldAnswerAuth(proxy, host)) {
                     handler.proceed(proxy.username, proxy.password.orEmpty())
                 } else {
                     handler.cancel()
@@ -852,6 +877,9 @@ open class SpaceActivity : Activity() {
     /** Tawaran bersihkan cache hanya sekali per buka slot. */
     private var museErrorOffered = false
 
+    /** URL bingkai utama terakhir yang error (untuk layar error). */
+    private var lastErrorUrl: String? = null
+
     /**
      * v0.19.5: kenali layar error bawaan muse.ai dari teks halaman
      * yang sangat pendek, lalu tawarkan obat bundle basi:
@@ -870,7 +898,13 @@ open class SpaceActivity : Activity() {
             } catch (e: Exception) {
                 ""
             }
-            if (!PageErrorLogic.isMuseErrorPage(text)) return@evaluateJavascript
+            if (!PageErrorLogic.isMuseErrorPage(text)) {
+                // Halaman sehat lagi: error berikutnya berhak
+                // ditawari bersihkan cache lagi, bukan terkunci
+                // oleh tawaran lama di Activity yang sama.
+                museErrorOffered = false
+                return@evaluateJavascript
+            }
             if (museErrorOffered || isFinishing || isDestroyed) {
                 return@evaluateJavascript
             }

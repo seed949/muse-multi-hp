@@ -159,17 +159,29 @@ object AutoApproveLogic {
     )
 
     // Aksi tulis yang tetap manual apa pun akunnya (kirim ke orang,
-    // gabung, pasang, beri izin, pindah/ganti nama).
+    // pasang, beri izin, pindah/ganti nama).
+    // v0.19.6 (Peach/Zeed): push/commit/merge TIDAK di daftar ini.
+    // Dulu "merge" di sini ditolak sebelum akun boleh dicek, jadi
+    // GitHub yang ada di daftar boleh tidak pernah sampai dinilai.
+    // Push/commit sudah kata lunak; merge sekarang dinilai sesudah
+    // akun diketahui: akun boleh lolos, akun lain tetap manual.
     private val HARD_WRITE = listOf(
         // "message"/"pesan" sebagai kata benda tidak memblokir:
         // "commit message" di kartu push GitHub itu biasa. Aksi
         // mengirimnya tetap tertangkap send/kirim/mengirim.
         "send", "sending", "kirim", "mengirim", "messaging",
         "share", "sharing", "bagikan", "berbagi",
-        "invite", "undang", "merge", "install", "pasang",
+        "invite", "undang", "install", "pasang",
         "follow", "ikuti", "grant", "remove", "move",
         "rename", "ganti nama", "dm", "direct message",
         "call", "telepon", "menelepon",
+    )
+
+    // Merge hanya otomatis untuk akun boleh (mis. gabung PR di
+    // GitHub). Di luar akun boleh tetap manual, dan garis merah
+    // uang/rugi/force/pengecualian di atasnya tetap menang.
+    private val MERGE_VERBS = listOf(
+        "merge", "merging", "menggabungkan", "gabungkan",
     )
 
     // Kata kerja umum v0.18.6: TIDAK lagi memblokir mutlak. Dulu kata
@@ -241,27 +253,35 @@ object AutoApproveLogic {
      * slot juga ikut memblokir.
      */
     private fun accountOf(
-        norm: String, contextNorm: String, domains: List<String>,
+        norm: String, wholeNorm: String, contextNorm: String,
+        headlineDomains: List<String>, wholeDomains: List<String>,
     ): String? {
-        // Domain asing yang disebut terang-terangan menang atas
-        // penanda akun boleh yang sekadar disebut di teks kartu:
-        // "upload ke evil.com untuk github" bukan aksi GitHub.
-        val foreignDomain = domains.any { d ->
+        // Domain asing yang disebut terang-terangan di mana pun di
+        // ringkasan kartu (termasuk rincian sesudah headline) menang
+        // atas penanda akun boleh: "upload ke github. Tujuan
+        // sebenarnya evil.com" bukan aksi GitHub. domains di sini
+        // diambil dari seluruh ringkasan, bukan headline saja.
+        val foreignDomain = wholeDomains.any { d ->
             val bare = d.removePrefix("www.")
             bare != "muse.ai" && !bare.endsWith(".muse.ai") &&
                 ALLOWED_DOMAINS.none { bare == it || bare.endsWith(".$it") }
         }
         if (foreignDomain) return null
-        if (containsWord(norm, FOREIGN_NAMED) &&
-            allowedDomain(domains) == null
-        ) return null
+        // Situs asing bernama di mana pun (termasuk rincian) juga
+        // menang atas domain boleh di headline: "upload ke
+        // youtube.com. Detail: also post it on Discord" bukan aksi
+        // YouTube murni. Fail-closed: menyebut nama asing saja
+        // cukup membuat kartu menunggu manusia/aturan percaya.
+        if (containsWord(wholeNorm, FOREIGN_NAMED)) return null
         allowedMarker(norm)?.let { return it }
-        allowedDomain(domains)?.let { return it }
+        // Domain boleh hanya dihitung dari headline: disebut di
+        // rincian saja tidak memberi izin akun boleh.
+        allowedDomain(headlineDomains)?.let { return it }
         // Situs asing yang disebut terang-terangan di kartu tidak
         // mewarisi izin slot akun boleh: situs baru tetap menunggu
         // aturan percaya. muse.ai adalah rumah kartunya sendiri,
         // bukan situs tujuan.
-        val foreign = domains.any { d ->
+        val foreign = wholeDomains.any { d ->
             val bare = d.removePrefix("www.")
             bare != "muse.ai" && !bare.endsWith(".muse.ai")
         }
@@ -295,6 +315,7 @@ object AutoApproveLogic {
             "save" to listOf("save", "simpan"),
             "download" to listOf("download", "unduh"),
             "write" to listOf("write", "tulis", "menulis"),
+            "merge" to MERGE_VERBS,
             "push" to listOf("push", "commit", "mendorong"),
             // Kartu nyata sering berbunyi "run/execute a command"
             // atau "menjalankan perintah" tanpa kata push. Jenis ini
@@ -379,14 +400,31 @@ object AutoApproveLogic {
                     "Facebook/Meta, pencairan) tetap minta izinmu.",
             )
         }
+        // Akun boleh dinilai DULU (v0.19.6) supaya push/commit/merge
+        // untuk akun boleh (GitHub dll) tidak gugur sebelum akunnya
+        // sempat dicek. Garis merah uang/rugi/force/pengecualian di
+        // atas tetap menang atas akun boleh mana pun.
+        val domains = DOMAIN.findAll(norm).map { it.value }.distinct().toList()
+        // Domain untuk penilaian akun dari SELURUH ringkasan:
+        // tujuan asing di rincian tidak boleh lolos di belakang
+        // headline yang bersih.
+        val wholeDomains = DOMAIN.findAll(wholeNorm)
+            .map { it.value }.distinct().toList()
+        val account = accountOf(norm, wholeNorm, contextNorm, domains, wholeDomains)
         if (containsWord(wholeNorm, HARD_WRITE)) {
             return blocked(
                 "Tidak otomatis: jenis aksinya di luar sepele (kirim/" +
-                    "bagikan/gabung/pasang/beri izin) — tetap manual.",
+                    "bagikan/pasang/beri izin) — tetap manual.",
             )
         }
-        val domains = DOMAIN.findAll(norm).map { it.value }.distinct().toList()
-        val account = accountOf(norm, contextNorm, domains)
+        if (account == null && containsWord(wholeNorm, MERGE_VERBS)) {
+            // Merge di luar akun boleh: manual. Tujuan asing di
+            // rincian membuat account null, jadi ikut tertahan.
+            return blocked(
+                "Tidak otomatis: merge/gabung hanya otomatis untuk " +
+                    "akun boleh (mis. GitHub) — tetap manual.",
+            )
+        }
         val builtin = account != null
         val verb = verbCategory(norm)
         val card: ClassifiedCard = when {

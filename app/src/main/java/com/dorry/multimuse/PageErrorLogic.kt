@@ -60,6 +60,26 @@ object PageErrorLogic {
         return id || en
     }
 
+    /**
+     * Error SSL hanya menutupi layar bila yang rusak halaman
+     * utamanya sendiri. Sertifikat gambar/subresource yang rusak
+     * tetap dibatalkan, tapi tidak boleh menyembunyikan halaman
+     * sehat di belakang layar error.
+     */
+    fun isMainFrameSsl(errorUrl: String?, pageUrl: String?): Boolean =
+        pageUrl.isNullOrEmpty() || errorUrl == pageUrl
+
+    /**
+     * Layar error slot dibersihkan bila halaman lain selesai
+     * dimuat dengan sukses. URL yang sama dengan yang error
+     * tidak membersihkan: itu halaman error internal WebView
+     * untuk kegagalan yang sama.
+     */
+    fun shouldClearErrorView(finishedUrl: String?, errorUrl: String?): Boolean =
+        !finishedUrl.isNullOrEmpty() && finishedUrl != errorUrl &&
+            (finishedUrl.startsWith("https://") ||
+                finishedUrl.startsWith("http://"))
+
     /** Buang penanda WebView "; wv" dari user-agent bawaan. */
     fun cleanUserAgent(ua: String?): String? {
         if (ua.isNullOrBlank()) return ua

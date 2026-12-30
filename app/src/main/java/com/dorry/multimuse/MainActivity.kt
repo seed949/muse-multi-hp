@@ -19,6 +19,7 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -27,6 +28,7 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -2081,75 +2083,150 @@ class MainActivity : Activity() {
         reload()
     }
 
+    /**
+     * Dialog proxy v0.19.6: empat kolom terpisah — host, username,
+     * port, password — bukan satu kolom alamat gabungan. Format
+     * gabungan lama gampang salah parse (host:port:user:pass dari
+     * penyedia) sehingga login proxy tidak tersimpan dan proxy
+     * berlogin menolak. Jenis proxy (HTTP/HTTPS/SOCKS) tetap ada
+     * sebagai pilihan supaya proxy SOCKS lama tidak berubah jenis.
+     * Data lama dipecah ke kolomnya; password lama tidak ditampilkan
+     * (kolom kosong + username sama = password lama tetap dipakai).
+     * Semua kolom dikosongkan = proxy dimatikan.
+     */
     private fun showProxyDialog(space: Space) {
         val current = ProxyStore.load(this, space.slot)
+        val schemes = listOf("http", "https", "socks5", "socks4")
+        val schemeLabels = listOf("HTTP", "HTTPS", "SOCKS5", "SOCKS4")
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(16), dp(24), dp(8))
         }
+        fun label(text: String) = TextView(this).apply {
+            this.text = text
+            textSize = 13f
+            setPadding(0, dp(10), 0, dp(2))
+        }
+        fun field(hint: String, type: Int, value: String) = EditText(this).apply {
+            this.hint = hint
+            inputType = type
+            isSingleLine = true
+            if (value.isNotEmpty()) setText(value)
+        }
         val info = TextView(this).apply {
-            text = "Proxy hanya untuk slot ${space.name}. Kosongkan untuk tanpa proxy.\n" +
-                "Contoh: 127.0.0.1:7890 atau socks5://user:pass@host:1080\n" +
-                "Sandi proxy tersimpan terenkripsi di HP ini."
+            text = "Proxy hanya untuk slot ${space.name}. " +
+                "Kosongkan semua kolom untuk tanpa proxy.\n" +
+                "Password tersimpan terenkripsi di HP ini dan tidak " +
+                "ditampilkan; kosongkan kolom password untuk tetap " +
+                "memakai password lama."
             textSize = 13f
         }
-        val input = EditText(this).apply {
-            hint = "host:port"
-            inputType = InputType.TYPE_TEXT_VARIATION_URI
-            // Sandi tidak ditampilkan polos; biarkan apa adanya = tetap pakai yang lama.
-            if (current != null) setText(ProxyLogic.masked(current))
+        val schemeSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                schemeLabels,
+            )
+            val currentScheme = when (current?.scheme) {
+                "socks" -> "socks5"
+                else -> current?.scheme
+            }
+            setSelection(schemes.indexOf(currentScheme).coerceAtLeast(0))
         }
-        val status = TextView(this).apply { textSize = 13f }
+        val hostInput = field(
+            "mis. proxy.contoh.id",
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
+            current?.host.orEmpty(),
+        )
+        val usernameInput = field(
+            "kosongkan bila proxy tanpa login",
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            current?.username.orEmpty(),
+        )
+        val portInput = field(
+            "mis. 8080",
+            InputType.TYPE_CLASS_NUMBER,
+            current?.port?.toString().orEmpty(),
+        )
+        val passwordInput = field(
+            "password proxy",
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            "",
+        )
+        val status = TextView(this).apply {
+            textSize = 13f
+            setPadding(0, dp(10), 0, 0)
+        }
         container.addView(info)
-        container.addView(input)
+        container.addView(label("Jenis proxy"))
+        container.addView(schemeSpinner)
+        container.addView(label("Host"))
+        container.addView(hostInput)
+        container.addView(label("Username"))
+        container.addView(usernameInput)
+        container.addView(label("Port"))
+        container.addView(portInput)
+        container.addView(label("Password"))
+        container.addView(passwordInput)
         container.addView(status)
+        fun readFields(): ProxyFieldResult = ProxyLogic.fromFields(
+            scheme = schemes[schemeSpinner.selectedItemPosition],
+            host = hostInput.text.toString(),
+            username = usernameInput.text.toString(),
+            portText = portInput.text.toString(),
+            password = passwordInput.text.toString(),
+            current = current,
+        )
         val dialog = AlertDialog.Builder(this)
             .setTitle("Proxy ${space.name}")
-            .setView(container)
-            .setPositiveButton("Simpan") { _, _ ->
-                val raw = input.text.toString().trim()
-                if (current != null && raw == ProxyLogic.masked(current)) {
-                    Toast.makeText(this, "Proxy tidak berubah", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                if (raw.isEmpty()) {
-                    ProxyStore.save(this, space.slot, null)
-                    Toast.makeText(this, "Proxy ${space.name} dimatikan", Toast.LENGTH_SHORT).show()
-                } else {
-                    val parsed = ProxyLogic.parse(raw)
-                    if (parsed == null) {
-                        Toast.makeText(this, "Format proxy tidak dikenal", Toast.LENGTH_LONG).show()
-                    } else {
-                        ProxyStore.save(this, space.slot, parsed)
-                        Toast.makeText(
-                            this,
-                            "Proxy disimpan. Tutup lalu buka lagi ${space.name} supaya berlaku.",
-                            Toast.LENGTH_LONG,
-                        ).show()
-                    }
-                }
-                reload()
-            }
+            .setView(ScrollView(this).apply { addView(container) })
+            .setPositiveButton("Simpan", null)
             .setNeutralButton("Tes proxy", null)
             .setNegativeButton("Batal", null)
             .create()
         dialog.show()
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-            val rawInput = input.text.toString().trim()
-            val parsed = if (current != null && rawInput == ProxyLogic.masked(current)) {
-                current
-            } else {
-                ProxyLogic.parse(rawInput)
-            }
-            if (parsed == null) {
-                status.text = "Format proxy tidak dikenal."
+        // Simpan divalidasi dulu; isian salah = dialog tetap terbuka
+        // dengan pesan jelas, bukan tertutup diam-diam.
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val result = readFields()
+            if (result.error != null) {
+                status.text = result.error
                 return@setOnClickListener
             }
-            status.text = "Mengetes proxy…"
-            Thread {
-                val result = ProxyTester.test(parsed)
-                runOnUiThread { status.text = result.message }
-            }.start()
+            val parsed = result.conf
+            if (parsed == current) {
+                Toast.makeText(this, "Proxy tidak berubah", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+                return@setOnClickListener
+            }
+            ProxyStore.save(this, space.slot, parsed)
+            Toast.makeText(
+                this,
+                if (parsed == null) {
+                    "Proxy ${space.name} dimatikan"
+                } else {
+                    "Proxy disimpan. Tutup lalu buka lagi ${space.name} supaya berlaku."
+                },
+                Toast.LENGTH_LONG,
+            ).show()
+            reload()
+            dialog.dismiss()
+        }
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+            val result = readFields()
+            val parsed = result.conf
+            when {
+                result.error != null -> status.text = result.error
+                parsed == null ->
+                    status.text = "Isi host dan port dulu untuk mengetes proxy."
+                else -> {
+                    status.text = "Mengetes proxy…"
+                    Thread {
+                        val testResult = ProxyTester.test(parsed)
+                        runOnUiThread { status.text = testResult.message }
+                    }.start()
+                }
+            }
         }
     }
 

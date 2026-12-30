@@ -34,6 +34,93 @@ class SlotFeaturesTest {
         assertEquals("socks://1.2.3.4:1080", ProxyLogic.ruleUrl(ProxyConf("socks5", "1.2.3.4", 1080, null, null)))
     }
 
+    @Test fun proxyFourFieldsParseAndValidate() {
+        // Empat kolom terpisah: host, username, port, password.
+        val ok = ProxyLogic.fromFields(
+            "http", "Proxy.Contoh.id", "seed", "8080", "rahasia", null,
+        )
+        assertNull(ok.error)
+        assertEquals(
+            ProxyConf("http", "proxy.contoh.id", 8080, "seed", "rahasia"),
+            ok.conf,
+        )
+        // Tanpa login juga sah; semua kosong = proxy dimatikan.
+        assertEquals(
+            ProxyConf("socks5", "1.2.3.4", 1080, null, null),
+            ProxyLogic.fromFields("socks5", "1.2.3.4", "", "1080", "", null).conf,
+        )
+        val off = ProxyLogic.fromFields("http", "", "", "", "", null)
+        assertNull(off.conf)
+        assertNull(off.error)
+        // Validasi port dan host gabungan ditolak dengan pesan jelas.
+        assertTrue(
+            ProxyLogic.fromFields("http", "host.id", "", "99999", "", null)
+                .error!!.contains("Port"),
+        )
+        assertTrue(
+            ProxyLogic.fromFields("http", "host.id", "", "abc", "", null)
+                .error!!.contains("Port"),
+        )
+        assertTrue(
+            ProxyLogic.fromFields("http", "host.id", "", "", "", null)
+                .error!!.contains("Port"),
+        )
+        assertTrue(
+            ProxyLogic.fromFields("http", "http://host.id:8080", "", "8080", "", null)
+                .error!!.contains("Host"),
+        )
+        assertTrue(
+            ProxyLogic.fromFields("http", "", "seed", "8080", "", null)
+                .error!!.contains("Host"),
+        )
+        assertTrue(
+            ProxyLogic.fromFields("http", "host.id", "", "8080", "rahasia", null)
+                .error!!.contains("username"),
+        )
+    }
+
+    @Test fun proxyFourFieldsMigrateOldDataSafely() {
+        // Data lama dipecah ke kolom; password tidak ditampilkan,
+        // kolom kosong + username sama = password lama tetap dipakai.
+        val current = ProxyConf("socks5", "proxy.contoh.id", 1080, "seed", "rahasia")
+        val kept = ProxyLogic.fromFields(
+            "socks5", "proxy.contoh.id", "seed", "1080", "", current,
+        )
+        assertEquals(current, kept.conf)
+        // Password baru menggantikan yang lama, spasi asli dipertahankan.
+        assertEquals(
+            "baru ",
+            ProxyLogic.fromFields(
+                "socks5", "proxy.contoh.id", "seed", "1080", "baru ", current,
+            ).conf!!.password,
+        )
+        // Username diganti + password kosong: password lama tidak
+        // ikut terbawa ke akun lain.
+        assertNull(
+            ProxyLogic.fromFields(
+                "socks5", "proxy.contoh.id", "oranglain", "1080", "", current,
+            ).conf!!.password,
+        )
+        // Hasil empat kolom tetap bisa disimpan/dibaca format lama.
+        val round = ProxyLogic.parse(ProxyLogic.serialize(kept.conf!!))
+        assertEquals(current, round)
+    }
+
+    @Test fun proxyAuthAnsweredOnlyForProxyHost() {
+        val proxy = ProxyConf("http", "Proxy.Contoh.id", 8080, "seed", "rahasia")
+        assertTrue(ProxyLogic.shouldAnswerAuth(proxy, "proxy.contoh.id"))
+        assertTrue(ProxyLogic.shouldAnswerAuth(proxy, "PROXY.CONTOH.ID."))
+        // Host lain dan subdomain tidak pernah menerima password proxy.
+        assertFalse(ProxyLogic.shouldAnswerAuth(proxy, "muse.ai"))
+        assertFalse(ProxyLogic.shouldAnswerAuth(proxy, "sub.proxy.contoh.id"))
+        assertFalse(ProxyLogic.shouldAnswerAuth(proxy, "proxy.contoh.id.evil.com"))
+        assertFalse(ProxyLogic.shouldAnswerAuth(proxy, null))
+        assertFalse(ProxyLogic.shouldAnswerAuth(null, "proxy.contoh.id"))
+        assertFalse(
+            ProxyLogic.shouldAnswerAuth(proxy.copy(username = null), "proxy.contoh.id"),
+        )
+    }
+
     @Test fun searchMatchesNameAndLabel() {
         assertTrue(SpaceSearch.matches("Peach", "kerja", "pea"))
         assertTrue(SpaceSearch.matches("Peach", "kerja", "KERJA"))

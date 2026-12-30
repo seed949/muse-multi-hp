@@ -175,8 +175,8 @@ class AutoApproveLogicTest {
 
     @Test
     fun otherWriteActionsStillManual() {
-        // Kirim/bagikan/gabung tetap manual apa pun akunnya.
-        assertNull(AutoApproveLogic.classify("Allow Muse to merge the pull request on github.com? Allow once Deny"))
+        // Kirim/bagikan tetap manual apa pun akunnya. Merge bukan
+        // lagi di daftar ini (v0.19.6): akun boleh dinilai dulu.
         assertNull(AutoApproveLogic.classify("Allow Muse to send a message to the group? Allow once Deny"))
         assertNull(AutoApproveLogic.classify("Allow Muse to share this document? Allow once Deny"))
         // Tanpa akun boleh, aksi umum menunggu aturan percaya.
@@ -215,9 +215,49 @@ class AutoApproveLogicTest {
         assertNull(AutoApproveLogic.classify("Allow Muse to run git push --delete origin branch on github.com? Allow once Deny"))
         assertNull(AutoApproveLogic.classify("Allow Muse to push and pay the GitHub billing invoice? Allow once Deny"))
         assertNull(AutoApproveLogic.classify("Allow Muse to push the password file to github.com? Allow once Deny"))
-        // Push tanpa penanda GitHub tidak otomatis; gabung tetap manual.
+        // Push tanpa penanda GitHub tidak otomatis.
         assertFalse(auto("Allow Muse to run git push to the server? Allow once Deny"))
-        assertNull(AutoApproveLogic.classify("Allow Muse to merge and push on github.com? Allow once Deny"))
+    }
+
+    @Test
+    fun pushCommitMergeAllowedAccountFirst() {
+        // v0.19.6 (Peach/Zeed): akun boleh dicek dulu — push/commit/
+        // merge GitHub lolos, tidak gugur sebelum akun dinilai.
+        assertTrue(auto("Allow Muse to push to github.com? Allow once Deny"))
+        assertTrue(auto("Allow Muse to commit the fix on GitHub? Allow once Deny"))
+        assertTrue(auto("Allow Muse to merge the pull request on github.com? Allow once Deny"))
+        assertTrue(auto("Allow Muse to merge and push on github.com? Allow once Deny"))
+        assertTrue(auto("Izinkan Muse menggabungkan cabang di GitHub? Izinkan sekali Tolak"))
+        // Force-push tetap manual walau akun boleh.
+        assertNull(AutoApproveLogic.classify(
+            "Allow Muse to merge and force-push on github.com? Allow once Deny"))
+        assertFalse(AutoApproveLogic.evaluate(
+            "Allow Muse to run git push --force to github.com? Allow once Deny",
+        ).willAutoApprove)
+        // Push akun tak dikenal: manual, menunggu aturan percaya.
+        val unknownPush = AutoApproveLogic.evaluate(
+            "Allow Muse to run git push to the server? Allow once Deny")
+        assertFalse(unknownPush.willAutoApprove)
+        assertTrue(unknownPush.canTrust)
+        // Merge akun tak dikenal / tujuan asing: manual.
+        assertNull(AutoApproveLogic.classify(
+            "Allow Muse to merge the pull request? Allow once Deny"))
+        assertNull(AutoApproveLogic.classify(
+            "Allow Muse to merge on github.com? Detail: mirror to evil.example.com. Allow once Deny"))
+        // Garis merah lain tetap menang atas merge akun boleh:
+        // kirim/share, install, hapus, uang, pengecualian, login Google.
+        assertNull(AutoApproveLogic.classify(
+            "Allow Muse to merge and send the result on github.com? Allow once Deny"))
+        assertNull(AutoApproveLogic.classify(
+            "Allow Muse to merge and install the package from github.com? Allow once Deny"))
+        assertNull(AutoApproveLogic.classify(
+            "Allow Muse to merge and delete the branch on github.com? Allow once Deny"))
+        assertNull(AutoApproveLogic.classify(
+            "Allow Muse to merge the payment update on github.com? Allow once Deny"))
+        assertNull(AutoApproveLogic.classify(
+            "Allow Muse to merge the post on facebook.com? Allow once Deny"))
+        assertNull(AutoApproveLogic.classify(
+            "Allow Muse to sign in with Google and merge on github.com? Allow once Deny"))
     }
 
     @Test
