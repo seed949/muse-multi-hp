@@ -27,7 +27,11 @@ import android.webkit.JavascriptInterface
 import android.webkit.DownloadListener
 import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
+import android.net.http.SslError
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -525,6 +529,14 @@ open class SpaceActivity : Activity() {
         // v0.17: tinggalkan slot = segarkan kuota/tugas sekali lagi,
         // supaya dashboard yang dibuka sesudahnya langsung segar.
         if (::webView.isInitialized && isMusePage()) probeQuotaAndTasks(force = true)
+        // v0.19.5: flush cookie tiap slot ditinggalkan, bukan hanya
+        // jalur tidur — proses yang dimatikan sistem tidak boleh
+        // menelan rotasi cookie sesi terakhir.
+        try {
+            CookieManager.getInstance().flush()
+        } catch (e: Exception) {
+            // Diam saja — cookie berkala Chromium tetap jalan.
+        }
         // Fitur 8: jadwalkan tidur hemat RAM kalau lama tidak dibuka lagi.
         sleepHandler.removeCallbacks(sleepRunnable)
         sleepHandler.postDelayed(sleepRunnable, sleepDelayMs())
@@ -578,6 +590,11 @@ open class SpaceActivity : Activity() {
         wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
         wv.settings.javaScriptEnabled = true
         wv.settings.domStorageEnabled = true
+        // v0.19.5: buang penanda "; wv" WebView dari user-agent —
+        // sebagian alur login Google menolak WebView berpenanda
+        // itu (pelajaran Seed Browser v1.5.2).
+        PageErrorLogic.cleanUserAgent(wv.settings.userAgentString)
+            ?.let { wv.settings.userAgentString = it }
         // v0.17: cache bawaan WebView dipakai apa adanya supaya pindah
         // slot tidak memuat ulang semua aset dari jaringan.
         wv.settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
@@ -608,6 +625,53 @@ open class SpaceActivity : Activity() {
                 // (3 detik), bukan di tengah pemuatan — anti-lag.
                 if (isMusePage()) {
                     view.postDelayed({ probeQuotaAndTasks() }, 3_000L)
+                    // v0.19.5: layar error bawaan muse.ai ("Ada
+                    // masalah / Coba lagi") biasanya bundle cache
+                    // basi atau sesi/API gagal. Tawarkan bersihkan
+                    // cache slot ini saja — login tidak dihapus.
+                    view.postDelayed({ checkMuseErrorPage(view) }, 2_500L)
+                }
+            }
+
+            /**
+             * v0.19.5: error jaringan bingkai utama dulu tampil
+             * sebagai halaman error mentah WebView tanpa jalan
+             * pulih. Sekarang pesan manusia + tombol muat ulang
+             * yang sama dengan layar crash. Subresource diabaikan.
+             */
+            override fun onReceivedError(
+                view: WebView,
+                request: WebResourceRequest,
+                error: WebResourceError,
+            ) {
+                if (!request.isForMainFrame) return
+                val code = error.errorCode
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    progressBar.visibility = View.GONE
+                    crashMessage.text =
+                        PageErrorLogic.messageFor(code, space.name)
+                    webViewContainer.visibility = View.GONE
+                    crashView.visibility = View.VISIBLE
+                }
+            }
+
+            /** Sertifikat bermasalah: batalkan, jangan pernah loloskan. */
+            override fun onReceivedSslError(
+                view: WebView,
+                handler: SslErrorHandler,
+                error: SslError,
+            ) {
+                handler.cancel()
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    progressBar.visibility = View.GONE
+                    crashMessage.text =
+                        "Sertifikat keamanan situs di slot ${space.name} " +
+                            "bermasalah, halaman tidak dimuat demi keamanan.\n" +
+                            "Periksa jam HP dan koneksi, lalu muat ulang."
+                    webViewContainer.visibility = View.GONE
+                    crashView.visibility = View.VISIBLE
                 }
             }
 
@@ -783,6 +847,54 @@ open class SpaceActivity : Activity() {
         }
         webViewContainer.visibility = View.GONE
         crashView.visibility = View.VISIBLE
+    }
+
+    /** Tawaran bersihkan cache hanya sekali per buka slot. */
+    private var museErrorOffered = false
+
+    /**
+     * v0.19.5: kenali layar error bawaan muse.ai dari teks halaman
+     * yang sangat pendek, lalu tawarkan obat bundle basi:
+     * bersihkan cache WebView slot ini + muat ulang. Cookie/login
+     * dan data halaman TIDAK dihapus (clearCache hanya cache).
+     */
+    private fun checkMuseErrorPage(view: WebView) {
+        if (museErrorOffered || isFinishing || isDestroyed) return
+        if (crashView.visibility == View.VISIBLE) return
+        view.evaluateJavascript(
+            "(function(){try{return document.body?document.body.innerText:''}" +
+                "catch(e){return ''}})()",
+        ) { raw ->
+            val text = try {
+                org.json.JSONArray("[$raw]").optString(0)
+            } catch (e: Exception) {
+                ""
+            }
+            if (!PageErrorLogic.isMuseErrorPage(text)) return@evaluateJavascript
+            if (museErrorOffered || isFinishing || isDestroyed) {
+                return@evaluateJavascript
+            }
+            museErrorOffered = true
+            AlertDialog.Builder(this)
+                .setTitle("Halaman Muse error di slot ${space.name}")
+                .setMessage(
+                    "muse.ai menampilkan layar error-nya sendiri. " +
+                        "Penyebab tersering: cache halaman lama sesudah " +
+                        "muse.ai berubah, atau sesi/koneksi bermasalah.\n\n" +
+                        "Bersihkan cache slot ini dan muat ulang? " +
+                        "Login dan data kamu tidak dihapus.",
+                )
+                .setPositiveButton("Bersihkan cache & muat ulang") { _, _ ->
+                    try {
+                        webView.clearCache(true)
+                    } catch (e: Exception) {
+                        // Tetap muat ulang walau cache gagal dibersihkan.
+                    }
+                    webView.reload()
+                }
+                .setNegativeButton("Nanti saja", null)
+                .show()
+        }
     }
 
     /** Buang WebView yang proses rendernya mati, buat baru, muat halaman terakhir. */

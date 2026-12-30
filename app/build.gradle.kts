@@ -12,8 +12,8 @@ android {
         applicationId = "com.dorry.multimuse"
         minSdk = 28
         targetSdk = 35
-        versionCode = 52
-        versionName = "0.19.4"
+        versionCode = 53
+        versionName = "0.19.5"
 
         // v0.18.5 (ukuran): hanya ABI HP Android nyata. x86/x86_64
         // hanya untuk emulator; library native WireGuard untuk ABI itu
