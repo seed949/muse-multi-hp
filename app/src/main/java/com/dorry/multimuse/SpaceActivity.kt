@@ -130,6 +130,11 @@ open class SpaceActivity : Activity() {
     /** v0.19.7: penerus lokal untuk proxy berlogin (lihat ProxyForwarder). */
     private var proxyForwarder: ProxyForwarder? = null
 
+    // v0.19.9: bukti onReceivedHttpAuthRequest kepanggil/dijawab
+    // atau tidak, ditampilkan di diagnosis error proxy.
+    private var authChallenges = 0
+    private var authAnswered = 0
+
     /** Unduhan berjalan (fitur 5) + bar kemajuannya. */
     private var downloader: SlotDownloader? = null
 
@@ -525,7 +530,14 @@ open class SpaceActivity : Activity() {
                 forwarderDead) && ::webView.isInitialized
         ) {
             slotProxy = freshProxy
-            applyProxyThen { webView.reload() }
+            applyProxyThen {
+                // v0.19.9: proxy baru = jaringan baru; shell
+                // cache lama bisa terpaku dan menampilkan
+                // "Ada masalah" walau jalur proxy sehat.
+                // clearCache tidak menghapus login/cookie.
+                try { webView.clearCache(true) } catch (e: Exception) { }
+                webView.reload()
+            }
         }
         if (::webView.isInitialized) applyThemeSync(webView)
         applyTopbarTheme()
@@ -650,7 +662,15 @@ open class SpaceActivity : Activity() {
                     // masalah / Coba lagi") biasanya bundle cache
                     // basi atau sesi/API gagal. Tawarkan bersihkan
                     // cache slot ini saja — login tidak dihapus.
+                    // v0.19.9: cek berkala — layar "Ada masalah"
+                    // sering baru muncul sesudah API timeout
+                    // belasan detik, cek sekali di 2,5 detik
+                    // melewatkannya dan dialog diagnosis tidak
+                    // pernah tampil ke Zeed.
                     view.postDelayed({ checkMuseErrorPage(view) }, 2_500L)
+                    view.postDelayed({ checkMuseErrorPage(view) }, 8_000L)
+                    view.postDelayed({ checkMuseErrorPage(view) }, 20_000L)
+                    view.postDelayed({ checkMuseErrorPage(view) }, 40_000L)
                 }
             }
 
@@ -719,8 +739,10 @@ open class SpaceActivity : Activity() {
                 host: String,
                 realm: String,
             ) {
+                authChallenges++
                 val proxy = slotProxy
                 if (proxy != null && ProxyLogic.shouldAnswerAuth(proxy, host)) {
+                    authAnswered++
                     handler.proceed(proxy.username, proxy.password.orEmpty())
                 } else {
                     handler.cancel()
@@ -950,6 +972,10 @@ open class SpaceActivity : Activity() {
         tunnelsOk = proxyForwarder?.tunnelsOk ?: 0,
         tunnelsFailed = proxyForwarder?.tunnelsFailed ?: 0,
         lastFailure = proxyForwarder?.lastFailure,
+        bytesUp = proxyForwarder?.bytesUp?.get() ?: 0,
+        bytesDown = proxyForwarder?.bytesDown?.get() ?: 0,
+        authChallenges = authChallenges,
+        authAnswered = authAnswered,
     )
 
     /** Buang WebView yang proses rendernya mati, buat baru, muat halaman terakhir. */

@@ -54,6 +54,14 @@ class ProxyForwarder(private val upstream: ProxyConf) {
     @Volatile var lastFailure: String? = null
         private set
 
+    // v0.19.9: byte yang benar-benar lewat tunnel. Tunnel
+    // "berhasil" (CONNECT 200) tapi byte turun nol = muse.ai/IP
+    // menolak sesudah tunnel; byte mengalir tapi halaman tetap
+    // error = sesi/cache slot, bukan jalur proxy. Tanpa angka
+    // ini dua sebab itu tidak bisa dibedakan di HP Zeed.
+    val bytesUp = java.util.concurrent.atomic.AtomicLong(0)
+    val bytesDown = java.util.concurrent.atomic.AtomicLong(0)
+
     val isRunning: Boolean get() = server?.isClosed == false
 
     private fun recordFailure(target: String, e: Exception) {
@@ -130,7 +138,11 @@ class ProxyForwarder(private val upstream: ProxyConf) {
                 return
             }
             tunnelsOk++
-            reply(cout, "200 Connection Established")
+            // v0.19.9: balasan CONNECT 200 tanpa Content-Length
+            // (RFC 9110: sesudah 2xx tidak ada body, tunnel mulai).
+            // Content-Length di balasan CONNECT bisa membuat
+            // Chromium menunggu/menafsirkan body dan tunnel gagal.
+            replyConnectOk(cout)
             relay(client, cin, tunnel)
         } else {
             // HTTP polos bentuk absolut (http://host/path) dari WebView.
@@ -195,13 +207,7 @@ class ProxyForwarder(private val upstream: ProxyConf) {
     }
 
     private fun connectToProxy(): Socket {
-        val plain = Socket()
-        plain.tcpNoDelay = true
-        plain.connect(
-            InetSocketAddress(upstream.host, upstream.port),
-            CONNECT_TIMEOUT_MS,
-        )
-        plain.soTimeout = HEADER_TIMEOUT_MS
+        val plain = connectAnyAddress()
         if (upstream.scheme != "https") return plain
         // Proxy HTTPS: TLS ke proxy-nya dulu, verifikasi hostname.
         val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
@@ -253,13 +259,7 @@ class ProxyForwarder(private val upstream: ProxyConf) {
     }
 
     private fun socks5Connect(host: String, port: Int): Socket {
-        val socket = Socket()
-        socket.tcpNoDelay = true
-        socket.connect(
-            InetSocketAddress(upstream.host, upstream.port),
-            CONNECT_TIMEOUT_MS,
-        )
-        socket.soTimeout = HEADER_TIMEOUT_MS
+        val socket = connectAnyAddress()
         try {
             val out = socket.getOutputStream()
             val input = socket.getInputStream()
@@ -322,13 +322,7 @@ class ProxyForwarder(private val upstream: ProxyConf) {
     }
 
     private fun socks4Connect(host: String, port: Int): Socket {
-        val socket = Socket()
-        socket.tcpNoDelay = true
-        socket.connect(
-            InetSocketAddress(upstream.host, upstream.port),
-            CONNECT_TIMEOUT_MS,
-        )
-        socket.soTimeout = HEADER_TIMEOUT_MS
+        val socket = connectAnyAddress()
         try {
             val addr = InetAddress.getByName(host)
             val ip = addr.address
@@ -364,11 +358,11 @@ class ProxyForwarder(private val upstream: ProxyConf) {
         val cout = client.getOutputStream()
         val uout = upstreamSocket.getOutputStream()
         val up = pool.submit {
-            copy(cin, uout)
+            copy(cin, uout, bytesUp)
             runCatching { upstreamSocket.shutdownOutput() }
         }
         try {
-            copy(uin, cout)
+            copy(uin, cout, bytesDown)
         } finally {
             runCatching { client.shutdownOutput() }
             runCatching { upstreamSocket.close() }
@@ -377,12 +371,17 @@ class ProxyForwarder(private val upstream: ProxyConf) {
         }
     }
 
-    private fun copy(from: InputStream, to: OutputStream) {
+    private fun copy(
+        from: InputStream,
+        to: OutputStream,
+        counter: java.util.concurrent.atomic.AtomicLong,
+    ) {
         val buf = ByteArray(16 * 1024)
         try {
             while (true) {
                 val n = from.read(buf)
                 if (n < 0) break
+                counter.addAndGet(n.toLong())
                 to.write(buf, 0, n)
                 to.flush()
             }
@@ -394,11 +393,49 @@ class ProxyForwarder(private val upstream: ProxyConf) {
     private fun reply(out: OutputStream, status: String) {
         runCatching {
             out.write(
-                "HTTP/1.1 $status\r\nContent-Length: 0\r\n\r\n"
+                "HTTP/1.1 $status\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                     .toByteArray(Charsets.ISO_8859_1),
             )
             out.flush()
         }
+    }
+
+    /** Balasan CONNECT berhasil: tanpa Content-Length, tunnel mulai. */
+    private fun replyConnectOk(out: OutputStream) {
+        runCatching {
+            out.write(
+                (
+                    "HTTP/1.1 200 Connection Established\r\n" +
+                        "Proxy-Connection: keep-alive\r\n\r\n"
+                    ).toByteArray(Charsets.ISO_8859_1),
+            )
+            out.flush()
+        }
+    }
+
+    /**
+     * Sambung ke proxy upstream mencoba SEMUA alamat hasil resolusi.
+     * Socket().connect(InetSocketAddress(host)) hanya mencoba alamat
+     * pertama — host proxy yang menjawab IPv6 dulu di jaringan yang
+     * IPv6-nya rusak membuat semua tunnel gagal padahal alamat
+     * IPv4-nya sehat (Chromium sendiri mencoba semuanya).
+     */
+    private fun connectAnyAddress(): Socket {
+        val addresses = InetAddress.getAllByName(upstream.host)
+        var lastError: Exception? = null
+        for (addr in addresses) {
+            val socket = Socket()
+            try {
+                socket.tcpNoDelay = true
+                socket.connect(InetSocketAddress(addr, upstream.port), CONNECT_TIMEOUT_MS)
+                socket.soTimeout = HEADER_TIMEOUT_MS
+                return socket
+            } catch (e: Exception) {
+                lastError = e
+                runCatching { socket.close() }
+            }
+        }
+        throw lastError ?: IOException("host proxy tidak teresolusi")
     }
 
     companion object {

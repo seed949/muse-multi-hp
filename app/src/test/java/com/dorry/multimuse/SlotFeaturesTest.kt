@@ -175,6 +175,25 @@ class SlotFeaturesTest {
             "Slot ini tidak memakai proxy.",
             ProxyDiagLogic.slotDiagnosis(null, 0, 0, null),
         )
+        // v0.19.9: tunnel terbuka tapi byte turun nol = IP ditolak;
+        // byte mengalir = sesi/cache, bukan jalur proxy.
+        val ipRejected = ProxyDiagLogic.slotDiagnosis(
+            ProxyConf("http", "proxy.contoh.id", 8080, "seed", "rahasia"),
+            tunnelsOk = 3, tunnelsFailed = 0, lastFailure = null,
+            bytesUp = 2048, bytesDown = 0,
+            authChallenges = 0, authAnswered = 0,
+        )
+        assertTrue(ipRejected.contains("tidak ada data turun"))
+        assertTrue(ipRejected.contains("Tantangan login proxy ke WebView: 0 kali"))
+        val flowing = ProxyDiagLogic.slotDiagnosis(
+            ProxyConf("http", "proxy.contoh.id", 8080, "seed", "rahasia"),
+            tunnelsOk = 3, tunnelsFailed = 0, lastFailure = null,
+            bytesUp = 2048, bytesDown = 51200,
+            authChallenges = 1, authAnswered = 1,
+        )
+        assertTrue(flowing.contains("mengalirkan data"))
+        assertTrue(flowing.contains("login ulang slot ini"))
+        assertFalse(flowing.contains("rahasia"))
     }
 
     @Test fun proxyAuthAnsweredOnlyForProxyHost() {

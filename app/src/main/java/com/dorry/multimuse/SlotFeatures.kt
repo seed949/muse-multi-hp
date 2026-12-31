@@ -264,6 +264,10 @@ object ProxyDiagLogic {
         tunnelsOk: Int,
         tunnelsFailed: Int,
         lastFailure: String?,
+        bytesUp: Long = 0,
+        bytesDown: Long = 0,
+        authChallenges: Int = 0,
+        authAnswered: Int = 0,
     ): String {
         if (proxy == null) return "Slot ini tidak memakai proxy."
         val sb = StringBuilder()
@@ -281,14 +285,34 @@ object ProxyDiagLogic {
                 "\nSambungan lewat penerus lokal: $tunnelsOk berhasil, " +
                     "$tunnelsFailed gagal.",
             )
+            // v0.19.9: byte + tantangan auth membedakan sebab yang
+            // dulu tercampur jadi satu layar "Ada masalah".
+            sb.append(
+                "\nData lewat proxy: naik ${bytesUp / 1024} KB, " +
+                    "turun ${bytesDown / 1024} KB.",
+            )
+            sb.append(
+                "\nTantangan login proxy ke WebView: $authChallenges kali, " +
+                    "dijawab $authAnswered kali (jalur penerus lokal " +
+                    "mengirim login di depan, jadi 0 itu wajar).",
+            )
             if (!lastFailure.isNullOrBlank()) {
                 sb.append("\nKegagalan terakhir: $lastFailure")
-            } else if (tunnelsOk > 0 && tunnelsFailed == 0) {
+            } else if (tunnelsOk > 0 && tunnelsFailed == 0 && bytesDown == 0L) {
                 sb.append(
-                    "\nPenerus lokal tidak mencatat kegagalan — " +
+                    "\nTunnel terbuka tapi tidak ada data turun — " +
                         "kemungkinan muse.ai menolak IP keluar proxy " +
-                        "ini atau cache halaman basi. Tes proxy di " +
-                        "dashboard menampilkan IP keluar dan jawaban muse.ai.",
+                        "ini. Tes proxy di dashboard menampilkan IP " +
+                        "keluar dan jawaban muse.ai; bila 403, ganti " +
+                        "server proxy.",
+                )
+            } else if (tunnelsOk > 0 && bytesDown > 0) {
+                sb.append(
+                    "\nJalur proxy terbukti mengalirkan data — error " +
+                        "ini kemungkinan sesi login slot ditolak IP " +
+                        "baru proxy atau cache halaman basi. Coba " +
+                        "Bersihkan cache & muat ulang; bila tetap, " +
+                        "login ulang slot ini lewat proxy.",
                 )
             }
         }
