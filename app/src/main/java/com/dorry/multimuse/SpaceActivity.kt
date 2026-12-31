@@ -127,6 +127,9 @@ open class SpaceActivity : Activity() {
     private var slotProxy: ProxyConf? = null
     private var appliedProxyKey: String = ""
 
+    /** v0.19.7: penerus lokal untuk proxy berlogin (lihat ProxyForwarder). */
+    private var proxyForwarder: ProxyForwarder? = null
+
     /** Unduhan berjalan (fitur 5) + bar kemajuannya. */
     private var downloader: SlotDownloader? = null
 
@@ -1093,11 +1096,33 @@ open class SpaceActivity : Activity() {
         }
         val executor = Executor { r -> runOnUiThread(r) }
         val proxy = slotProxy
+        // v0.19.7: proxy berlogin lewat penerus lokal 127.0.0.1 yang
+        // mengirim login di depan (jalur Tes Proxy yang terbukti
+        // jalan). Jawaban tantangan 407 WebView tidak terbukti
+        // sampai ke proxy — shell muse.ai dari cache, API mati,
+        // "Ada masalah" di HP Zeed padahal Tes Proxy jalan.
+        proxyForwarder?.stop()
+        proxyForwarder = null
         if (proxy == null) {
             ProxyController.getInstance().clearProxyOverride(executor, Runnable { then() })
         } else {
+            var rule = ProxyLogic.ruleUrl(proxy)
+            if (!proxy.username.isNullOrEmpty()) {
+                try {
+                    val forwarder = ProxyForwarder(proxy)
+                    val localPort = forwarder.start()
+                    proxyForwarder = forwarder
+                    rule = "http://127.0.0.1:$localPort"
+                } catch (e: Exception) {
+                    Toast.makeText(
+                        this,
+                        "Penerus proxy lokal gagal jalan, proxy dipakai langsung",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
             val config = ProxyConfig.Builder()
-                .addProxyRule(ProxyLogic.ruleUrl(proxy))
+                .addProxyRule(rule)
                 .addBypassRule("localhost")
                 .build()
             ProxyController.getInstance().setProxyOverride(config, executor, Runnable { then() })
@@ -2154,6 +2179,8 @@ open class SpaceActivity : Activity() {
         } catch (e: Exception) { /* sudah dijawab */ }
         pendingGeolocationCallback = null
         if (::webView.isInitialized) webView.destroy()
+        proxyForwarder?.stop()
+        proxyForwarder = null
         super.onDestroy()
     }
 

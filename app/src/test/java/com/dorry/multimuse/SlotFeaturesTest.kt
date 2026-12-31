@@ -95,12 +95,21 @@ class SlotFeaturesTest {
             ).conf!!.password,
         )
         // Username diganti + password kosong: password lama tidak
-        // ikut terbawa ke akun lain.
-        assertNull(
-            ProxyLogic.fromFields(
-                "socks5", "proxy.contoh.id", "oranglain", "1080", "", current,
-            ).conf!!.password,
+        // ikut terbawa ke akun lain, dan v0.19.7 menolak menyimpan
+        // username tanpa password (proxy pasti menolak loginnya).
+        val changedUser = ProxyLogic.fromFields(
+            "socks5", "proxy.contoh.id", "oranglain", "1080", "", current,
         )
+        assertNull(changedUser.conf)
+        assertTrue(changedUser.error!!.contains("Password"))
+        // Data lama username tanpa password (hasil parse gabungan
+        // lama) juga ditolak sampai password diisi.
+        val noStoredPassword = ProxyLogic.fromFields(
+            "http", "proxy.contoh.id", "seed", "8080", "",
+            ProxyConf("http", "proxy.contoh.id", 8080, "seed", null),
+        )
+        assertNull(noStoredPassword.conf)
+        assertTrue(noStoredPassword.error!!.contains("belum tersimpan"))
         // Hasil empat kolom tetap bisa disimpan/dibaca format lama.
         val round = ProxyLogic.parse(ProxyLogic.serialize(kept.conf!!))
         assertEquals(current, round)

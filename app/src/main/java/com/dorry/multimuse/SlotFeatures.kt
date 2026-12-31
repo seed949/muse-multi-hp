@@ -126,6 +126,16 @@ object ProxyLogic {
                 current.username == cleanUser -> current.password
             else -> null
         }
+        // v0.19.7: username terisi tapi password efektif kosong =
+        // proxy berlogin pasti menolak, dan dulu tersimpan diam-diam
+        // (data lama hasil parse gabungan bisa punya username tanpa
+        // password). Tolak dengan pesan jelas, jangan simpan setengah.
+        if (cleanUser.isNotEmpty() && keptPassword.isNullOrEmpty()) {
+            return ProxyFieldResult(
+                null,
+                "Password proxy belum tersimpan — isi kolom password dulu.",
+            )
+        }
         return ProxyFieldResult(
             ProxyConf(
                 cleanScheme, cleanHost, port,

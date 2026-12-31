@@ -2114,11 +2114,22 @@ class MainActivity : Activity() {
             if (value.isNotEmpty()) setText(value)
         }
         val info = TextView(this).apply {
+            // v0.19.7: status password dikatakan jujur — dulu kolom
+            // kosong membingungkan (tersimpan atau memang belum ada).
+            val passwordStatus = when {
+                current == null || current.username.isNullOrEmpty() ->
+                    "Belum ada login proxy tersimpan."
+                current.password.isNullOrEmpty() ->
+                    "Username tersimpan tapi password BELUM tersimpan — " +
+                        "isi kolom password dulu."
+                else ->
+                    "Password lama tersimpan terenkripsi dan tidak " +
+                        "ditampilkan; kosongkan kolom password untuk " +
+                        "tetap memakainya."
+            }
             text = "Proxy hanya untuk slot ${space.name}. " +
                 "Kosongkan semua kolom untuk tanpa proxy.\n" +
-                "Password tersimpan terenkripsi di HP ini dan tidak " +
-                "ditampilkan; kosongkan kolom password untuk tetap " +
-                "memakai password lama."
+                passwordStatus
             textSize = 13f
         }
         val schemeSpinner = Spinner(this).apply {
