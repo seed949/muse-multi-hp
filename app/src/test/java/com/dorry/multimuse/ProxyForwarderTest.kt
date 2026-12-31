@@ -220,4 +220,49 @@ class ProxyForwarderTest {
             upstreamThread.join(5_000)
         }
     }
+
+    @Test fun statsProveForwarderUsedAndMuseTunnelCounted() {
+        // v0.19.10: accepted/museTunnels membuktikan penerus
+        // benar-benar dipakai WebView dan tunnel muse.ai dihitung
+        // terpisah dari tujuan lain.
+        val upstreamServer = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        val upstreamThread = thread {
+            upstreamServer.accept().use { socket ->
+                val input = BufferedInputStream(socket.getInputStream())
+                ProxyForwarder.readHead(input)
+                socket.getOutputStream().write(
+                    "HTTP/1.1 200 Connection Established\r\n\r\n"
+                        .toByteArray(Charsets.ISO_8859_1),
+                )
+                socket.getOutputStream().flush()
+                Thread.sleep(200)
+            }
+        }
+        val forwarder = ProxyForwarder(
+            ProxyConf("http", "127.0.0.1", upstreamServer.localPort, "seed", "rahasia"),
+        )
+        assertEquals(0, forwarder.accepted.get())
+        val localPort = forwarder.start()
+        try {
+            Socket("127.0.0.1", localPort).use { client ->
+                client.soTimeout = 5_000
+                val out = client.getOutputStream()
+                val input = BufferedInputStream(client.getInputStream())
+                out.write(
+                    "CONNECT muse.ai:443 HTTP/1.1\r\nHost: muse.ai:443\r\n\r\n"
+                        .toByteArray(Charsets.ISO_8859_1),
+                )
+                out.flush()
+                assertTrue(ProxyForwarder.readHead(input).orEmpty().contains("200"))
+            }
+            assertEquals(1, forwarder.accepted.get())
+            assertEquals(1, forwarder.museTunnelsOk.get())
+            assertEquals(0, forwarder.museTunnelsFailed.get())
+            assertEquals("muse.ai:443", forwarder.lastTarget)
+        } finally {
+            forwarder.stop()
+            upstreamServer.close()
+            upstreamThread.join(5_000)
+        }
+    }
 }

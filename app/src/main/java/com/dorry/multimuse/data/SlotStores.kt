@@ -176,6 +176,23 @@ object ProxyStore {
     }
 }
 
+/**
+ * v0.19.10: diagnosis proxy terakhir per slot, ditulis proses
+ * slot saat layar error terdeteksi (sudah termasuk hasil tes
+ * rantai), dibaca dashboard supaya Zeed bisa menyalinnya satu
+ * ketuk dari dialog proxy walau slotnya sudah tertutup.
+ * Isinya tanpa password dan tanpa username proxy.
+ */
+object ProxyDiagStore {
+    private fun name(slot: Int) = "proxy_diag_$slot.txt"
+
+    fun write(context: Context, slot: Int, text: String) =
+        SharedFiles.write(context, name(slot), text)
+
+    fun read(context: Context, slot: Int): String? =
+        SharedFiles.read(context, name(slot))?.trim()?.ifEmpty { null }
+}
+
 /** Avatar gambar per Space (fitur 4): salinan kecil 256px di filesDir/avatars. */
 object AvatarStore {
     private fun dir(context: Context): File =

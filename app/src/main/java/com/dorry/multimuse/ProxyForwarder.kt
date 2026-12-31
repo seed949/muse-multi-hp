@@ -62,6 +62,21 @@ class ProxyForwarder(private val upstream: ProxyConf) {
     val bytesUp = java.util.concurrent.atomic.AtomicLong(0)
     val bytesDown = java.util.concurrent.atomic.AtomicLong(0)
 
+    // v0.19.10: bukti penerus benar-benar dipakai WebView.
+    // accepted=0 sesudah slot dibuka = aturan ProxyController
+    // tidak sampai ke halaman (atau halaman dari cache), bukan
+    // proxy upstream yang menolak — dua sebab itu dulu tercampur.
+    val accepted = java.util.concurrent.atomic.AtomicInteger(0)
+    val museTunnelsOk = java.util.concurrent.atomic.AtomicInteger(0)
+    val museTunnelsFailed = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile var lastTarget: String? = null
+        private set
+
+    private fun isMuseHost(host: String): Boolean {
+        val h = host.lowercase().removeSuffix(".")
+        return h == "muse.ai" || h.endsWith(".muse.ai")
+    }
+
     val isRunning: Boolean get() = server?.isClosed == false
 
     private fun recordFailure(target: String, e: Exception) {
@@ -83,7 +98,12 @@ class ProxyForwarder(private val upstream: ProxyConf) {
                 } catch (e: Exception) {
                     break
                 }
+                accepted.incrementAndGet()
                 if (!permits.tryAcquire()) {
+                    recordFailure(
+                        "penerus lokal",
+                        IOException("tunnel penuh ($MAX_TUNNELS), sambungan ditolak"),
+                    )
                     runCatching { client.close() }
                     continue
                 }
@@ -129,15 +149,18 @@ class ProxyForwarder(private val upstream: ProxyConf) {
                 client.close()
                 return
             }
+            lastTarget = "$host:$port"
             val tunnel = try {
                 openUpstreamTunnel(host, port)
             } catch (e: Exception) {
+                if (isMuseHost(host)) museTunnelsFailed.incrementAndGet()
                 recordFailure("$host:$port", e)
                 reply(cout, "502 Bad Gateway")
                 client.close()
                 return
             }
             tunnelsOk++
+            if (isMuseHost(host)) museTunnelsOk.incrementAndGet()
             // v0.19.9: balasan CONNECT 200 tanpa Content-Length
             // (RFC 9110: sesudah 2xx tidak ada body, tunnel mulai).
             // Content-Length di balasan CONNECT bisa membuat
@@ -158,6 +181,7 @@ class ProxyForwarder(private val upstream: ProxyConf) {
                 return
             }
             val port = if (uri!!.port > 0) uri.port else 80
+            lastTarget = "$host:$port"
             val upstreamSocket = try {
                 if (upstream.scheme.startsWith("socks")) {
                     openUpstreamTunnel(host, port)
@@ -165,12 +189,14 @@ class ProxyForwarder(private val upstream: ProxyConf) {
                     connectToProxy()
                 }
             } catch (e: Exception) {
+                if (isMuseHost(host)) museTunnelsFailed.incrementAndGet()
                 recordFailure("$host:$port", e)
                 reply(cout, "502 Bad Gateway")
                 client.close()
                 return
             }
             tunnelsOk++
+            if (isMuseHost(host)) museTunnelsOk.incrementAndGet()
             val uout = upstreamSocket.getOutputStream()
             val sb = StringBuilder()
             if (upstream.scheme.startsWith("socks")) {
@@ -188,6 +214,12 @@ class ProxyForwarder(private val upstream: ProxyConf) {
             }
             if (!upstream.scheme.startsWith("socks")) {
                 authHeader()?.let { sb.append("Proxy-Authorization: $it\r\n") }
+                // v0.19.10: satu sambungan satu permintaan HTTP
+                // polos. Sambungan proxy yang dipakai ulang
+                // Chromium untuk permintaan kedua tidak melewati
+                // penyisipan login di sini lagi, jadi upstream
+                // bisa menjawab 407 di tengah jalan.
+                sb.append("Proxy-Connection: close\r\n")
             }
             sb.append("\r\n")
             uout.write(sb.toString().toByteArray(Charsets.ISO_8859_1))
@@ -196,8 +228,14 @@ class ProxyForwarder(private val upstream: ProxyConf) {
         }
     }
 
-    /** Tunnel siap pakai ke [host]:[port] lewat proxy upstream. */
-    private fun openUpstreamTunnel(host: String, port: Int): Socket {
+    /**
+     * Tunnel siap pakai ke [host]:[port] lewat proxy upstream.
+     * internal supaya Tes Proxy memakai mekanisme persis sama
+     * (login di depan, TLS ke proxy HTTPS, SOCKS berlogin,
+     * semua alamat dicoba) — bukan jalur tes terpisah yang
+     * bisa hijau padahal jalur slot merah, atau sebaliknya.
+     */
+    internal fun openUpstreamTunnel(host: String, port: Int): Socket {
         return when {
             upstream.scheme.startsWith("socks5") || upstream.scheme == "socks" ->
                 socks5Connect(host, port)

@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -21,6 +22,7 @@ import android.os.Process
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.HttpAuthHandler
 import android.webkit.JavascriptInterface
@@ -55,6 +57,7 @@ import com.dorry.multimuse.data.AlertStateStore
 import com.dorry.multimuse.data.LoginStatusStore
 import com.dorry.multimuse.data.QuotaRefreshStore
 import com.dorry.multimuse.data.SlotStateStore
+import com.dorry.multimuse.data.ProxyDiagStore
 import com.dorry.multimuse.data.ProxyStore
 import com.dorry.multimuse.data.Space
 import com.dorry.multimuse.data.SpaceStore
@@ -134,6 +137,20 @@ open class SpaceActivity : Activity() {
     // atau tidak, ditampilkan di diagnosis error proxy.
     private var authChallenges = 0
     private var authAnswered = 0
+
+    // v0.19.10: bukti halaman untuk diagnosis yang bisa disalin
+    // Zeed satu ketuk. Dulu error HTTP, subresource/API gagal, dan
+    // console error muse.ai dibuang semua, jadi layar "Ada
+    // masalah" tidak meninggalkan sebab apa pun yang bisa dikirim.
+    // Isi: host + jalur tanpa query + status, sudah dibersihkan.
+    private val pageEvidence = mutableListOf<String>()
+
+    private fun recordEvidence(line: String) {
+        val clean = ProxyDiagLogic.sanitizeDiagText(line)
+        if (clean.isEmpty() || pageEvidence.lastOrNull() == clean) return
+        pageEvidence += clean
+        while (pageEvidence.size > 12) pageEvidence.removeAt(0)
+    }
 
     /** Unduhan berjalan (fitur 5) + bar kemajuannya. */
     private var downloader: SlotDownloader? = null
@@ -247,6 +264,56 @@ open class SpaceActivity : Activity() {
         private const val SLEEP_AFTER_MS = 5 * 60_000L
         /** Jeda minimum antar probe kuota berat (teks halaman). */
         private const val QUOTA_PROBE_MIN_GAP_MS = 5 * 60_000L
+
+        /**
+         * v0.19.10: pencatat kegagalan API muse.ai. Membungkus
+         * fetch/XHR secara transparan (hasil asli diteruskan apa
+         * adanya) dan hanya mencatat metode + host + jalur TANPA
+         * query + status untuk respons >=400 / gagal jaringan.
+         * Isi, header, dan cookie tidak pernah dicatat. Ini bukti
+         * yang membedakan sesi ditolak (401/403 API) dari jalur
+         * proxy mati (gagal jaringan) di balik "Ada masalah".
+         */
+        private const val JS_DIAG_HOOK =
+            "(function(){try{if(window.__seedDiagHook)return 'sudah';" +
+                "window.__seedDiagHook=true;window.__seedDiag=[];" +
+                "function catat(m,u,st){try{var x=new URL(u,location.href);" +
+                "window.__seedDiag.push(m+' '+x.host+x.pathname+' -> '+st);" +
+                "if(window.__seedDiag.length>20)window.__seedDiag.shift()" +
+                "}catch(e){}}" +
+                "var f0=window.fetch;if(f0){window.fetch=function(){" +
+                "var a=arguments;var m=(a[1]&&a[1].method)||" +
+                "(a[0]&&a[0].method)||'GET';" +
+                "var u=(a[0]&&a[0].url)||a[0];" +
+                "return f0.apply(this,a).then(function(r){" +
+                "if(r&&r.status>=400)catat(m,u,r.status);return r" +
+                "},function(e){catat(m,u,'gagal jaringan');throw e})}}" +
+                "var x0=XMLHttpRequest.prototype.open;" +
+                "var s0=XMLHttpRequest.prototype.send;" +
+                "XMLHttpRequest.prototype.open=function(m,u){" +
+                "this.__seedM=m;this.__seedU=u;" +
+                "return x0.apply(this,arguments)};" +
+                "XMLHttpRequest.prototype.send=function(){" +
+                "var x=this;x.addEventListener('loadend',function(){" +
+                "if(x.status>=400||x.status===0)" +
+                "catat(x.__seedM||'GET',x.__seedU||''," +
+                "x.status||'gagal jaringan')});" +
+                "return s0.apply(this,arguments)};" +
+                "return 'terpasang'}catch(e){return 'gagal'}})()"
+
+        /**
+         * v0.19.10: probe layar error: teks halaman, ada kotak
+         * chat atau tidak, dan catatan kegagalan API terakhir.
+         * Dikembalikan sebagai JSON string.
+         */
+        private const val JS_ERROR_PROBE =
+            "(function(){try{var inp=!!document.querySelector(" +
+                "'textarea,[contenteditable=\"true\"]');" +
+                "return JSON.stringify({text:document.body?" +
+                "(document.body.innerText||'').substring(0,2000):''," +
+                "input:inp,api:(window.__seedDiag||[]).slice(-8)})" +
+                "}catch(e){return JSON.stringify(" +
+                "{text:'',input:true,api:[]})}})()"
 
         /**
          * Probe DOM generik: hitung elemen yang MENYERUPAI indikator belum
@@ -452,6 +519,9 @@ open class SpaceActivity : Activity() {
         crashView = findViewById(R.id.crash_view)
         crashMessage = findViewById(R.id.crash_message)
         findViewById<Button>(R.id.btn_reload).setOnClickListener { recreateWebView() }
+        findViewById<Button>(R.id.btn_copy_diag).setOnClickListener {
+            copyDiagnosis(fullDiagnosis())
+        }
         downloadBar = findViewById(R.id.download_bar)
         downloadText = findViewById(R.id.download_text)
         downloadProgress = findViewById(R.id.download_progress)
@@ -634,6 +704,16 @@ open class SpaceActivity : Activity() {
         // Jembatan unduhan blob: halaman menyerahkan isi file sebagai base64.
         wv.addJavascriptInterface(DownloadBridge(), "SeedDownload")
         wv.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                // v0.19.10: pasang pencatat kegagalan API sedini
+                // mungkin (fetch/XHR muse.ai sering jalan sebelum
+                // onPageFinished). Hanya host+jalur tanpa query dan
+                // status; isi/cookie/header tidak pernah dicatat.
+                if (isMuseHost(url)) {
+                    view.evaluateJavascript(JS_DIAG_HOOK, null)
+                }
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
                 progressBar.visibility = View.GONE
                 // Halaman lain yang sukses dimuat membersihkan layar
@@ -652,6 +732,9 @@ open class SpaceActivity : Activity() {
                 // supaya lampiran yang diunduh tetap bisa dibaca walau
                 // halaman mencabut blob URL-nya segera setelah klik.
                 view.evaluateJavascript(DownloadJs.hookScript(), null)
+                if (isMuseHost(url)) {
+                    view.evaluateJavascript(JS_DIAG_HOOK, null)
+                }
                 // v0.18.8: lapisan warna chat mengikuti tema (bila menyala).
                 applyChatTint(view)
                 // v0.17: kuota disegarkan setelah halaman tenang
@@ -685,7 +768,18 @@ open class SpaceActivity : Activity() {
                 request: WebResourceRequest,
                 error: WebResourceError,
             ) {
-                if (!request.isForMainFrame) return
+                if (!request.isForMainFrame) {
+                    // v0.19.10: subresource gagal dicatat sebagai
+                    // bukti (host+jalur+kode), bukan dibuang diam.
+                    val u = request.url
+                    if (u != null) {
+                        recordEvidence(
+                            "subresource gagal ${u.host}${u.path} " +
+                                "kode ${error.errorCode}",
+                        )
+                    }
+                    return
+                }
                 val code = error.errorCode
                 lastErrorUrl = request.url?.toString()
                 runOnUiThread {
@@ -697,6 +791,24 @@ open class SpaceActivity : Activity() {
                     webViewContainer.visibility = View.GONE
                     crashView.visibility = View.VISIBLE
                 }
+            }
+
+            /**
+             * v0.19.10: status HTTP error (403 Cloudflare, 401/403
+             * API sesi ditolak) dulu tidak ditangani sama sekali.
+             * Sekarang dicatat host+jalur tanpa query + status
+             * sebagai bukti diagnosis; tampilan halaman tidak diubah.
+             */
+            override fun onReceivedHttpError(
+                view: WebView,
+                request: WebResourceRequest,
+                errorResponse: android.webkit.WebResourceResponse,
+            ) {
+                val u = request.url ?: return
+                recordEvidence(
+                    (if (request.isForMainFrame) "halaman" else "subresource") +
+                        " HTTP ${errorResponse.statusCode} ${u.host}${u.path}",
+                )
             }
 
             /** Sertifikat bermasalah: batalkan, jangan pernah loloskan. */
@@ -781,6 +893,16 @@ open class SpaceActivity : Activity() {
             }
         }
         wv.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                // v0.19.10: console error muse.ai (API 401/403,
+                // WebSocket putus) adalah sebab persis di balik
+                // "Ada masalah" — dicatat dibersihkan, bukan dibuang.
+                if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                    recordEvidence("console: ${message.message()}")
+                }
+                return true
+            }
+
             override fun onProgressChanged(view: WebView, newProgress: Int) {
                 progressBar.progress = newProgress
                 progressBar.visibility = if (newProgress < 100) View.VISIBLE else View.GONE
@@ -915,27 +1037,39 @@ open class SpaceActivity : Activity() {
     private var lastErrorUrl: String? = null
 
     /**
-     * v0.19.5: kenali layar error bawaan muse.ai dari teks halaman
-     * yang sangat pendek, lalu tawarkan obat bundle basi:
-     * bersihkan cache WebView slot ini + muat ulang. Cookie/login
-     * dan data halaman TIDAK dihapus (clearCache hanya cache).
+     * v0.19.5: kenali layar error bawaan muse.ai, lalu tawarkan
+     * obat bundle basi: bersihkan cache WebView slot ini + muat
+     * ulang. Cookie/login dan data halaman TIDAK dihapus.
+     *
+     * v0.19.10: Zeed v0.19.9 tetap "Ada masalah" dan diagnosis
+     * tidak pernah sampai. Sekarang deteksi memakai frasa error +
+     * tidak adanya kotak chat (teks halaman bisa panjang), bukti
+     * API/console ikut dibaca, tes rantai proxy jalan otomatis di
+     * latar dan hasilnya ditambahkan ke dialog yang sama, dan
+     * tombol Salin diagnosis menyalin semuanya satu ketuk.
+     * Diagnosis yang sama disimpan untuk dashboard.
      */
     private fun checkMuseErrorPage(view: WebView) {
         if (museErrorOffered || isFinishing || isDestroyed) return
         if (crashView.visibility == View.VISIBLE) return
-        view.evaluateJavascript(
-            "(function(){try{return document.body?document.body.innerText:''}" +
-                "catch(e){return ''}})()",
-        ) { raw ->
-            val text = try {
-                org.json.JSONArray("[$raw]").optString(0)
+        view.evaluateJavascript(JS_ERROR_PROBE) { raw ->
+            var text = ""
+            var hasChatInput = true
+            try {
+                val arr = org.json.JSONArray("[$raw]")
+                val obj = org.json.JSONObject(arr.optString(0))
+                text = obj.optString("text")
+                hasChatInput = obj.optBoolean("input", true)
+                val api = obj.optJSONArray("api")
+                if (api != null) {
+                    for (i in 0 until api.length()) {
+                        recordEvidence("API: " + api.optString(i))
+                    }
+                }
             } catch (e: Exception) {
-                ""
+                // Probe gagal = jangan ganggu halaman sehat.
             }
-            if (!PageErrorLogic.isMuseErrorPage(text)) {
-                // Halaman sehat lagi: error berikutnya berhak
-                // ditawari bersihkan cache lagi, bukan terkunci
-                // oleh tawaran lama di Activity yang sama.
+            if (!PageErrorLogic.isMuseErrorPage(text, hasChatInput)) {
                 museErrorOffered = false
                 return@evaluateJavascript
             }
@@ -943,13 +1077,14 @@ open class SpaceActivity : Activity() {
                 return@evaluateJavascript
             }
             museErrorOffered = true
-            AlertDialog.Builder(this)
+            var diagnosis = fullDiagnosis() +
+                "\n\nTes rantai proxy berjalan…"
+            ProxyDiagStore.write(this, slot, diagnosis)
+            val dialog = AlertDialog.Builder(this)
                 .setTitle("Halaman Muse error di slot ${space.name}")
                 .setMessage(
-                    "muse.ai menampilkan layar error-nya sendiri. " +
-                        "Penyebab tersering: cache halaman lama sesudah " +
-                        "muse.ai berubah, atau sesi/koneksi bermasalah.\n\n" +
-                        proxyDiagnosis() + "\n\n" +
+                    "muse.ai menampilkan layar error-nya sendiri.\n\n" +
+                        diagnosis + "\n\n" +
                         "Bersihkan cache slot ini dan muat ulang? " +
                         "Login dan data kamu tidak dihapus.",
                 )
@@ -961,7 +1096,55 @@ open class SpaceActivity : Activity() {
                     }
                     webView.reload()
                 }
+                .setNeutralButton("Salin diagnosis") { _, _ ->
+                    copyDiagnosis(diagnosis)
+                }
                 .setNegativeButton("Nanti saja", null)
+                .show()
+            val proxy = slotProxy
+            if (proxy != null) {
+                Thread {
+                    val chain = try {
+                        ProxyTester.test(proxy).message
+                    } catch (e: Exception) {
+                        "Tes rantai proxy gagal: " +
+                            (e.message ?: e.javaClass.simpleName)
+                    }
+                    runOnUiThread {
+                        diagnosis = fullDiagnosis() +
+                            "\n\nTes rantai proxy:\n" + chain
+                        ProxyDiagStore.write(this, slot, diagnosis)
+                        if (dialog.isShowing && !isFinishing && !isDestroyed) {
+                            dialog.setMessage(
+                                "muse.ai menampilkan layar error-nya " +
+                                    "sendiri.\n\n" + diagnosis + "\n\n" +
+                                    "Bersihkan cache slot ini dan muat " +
+                                    "ulang? Login dan data kamu tidak dihapus.",
+                            )
+                        }
+                    }
+                }.start()
+            }
+        }
+    }
+
+    /** v0.19.10: diagnosis lengkap siap salin (tanpa password/username). */
+    private fun fullDiagnosis(): String =
+        "Diagnosis Multy Seed slot ${space.name} " +
+            "(tanpa password, aman dikirim):\n" + proxyDiagnosis()
+
+    private fun copyDiagnosis(text: String) {
+        try {
+            val clipboard =
+                getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("diagnosis proxy", text))
+            Toast.makeText(
+                this,
+                "Diagnosis tersalin — tempel kirim ke Bujel",
+                Toast.LENGTH_LONG,
+            ).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Gagal menyalin diagnosis", Toast.LENGTH_LONG)
                 .show()
         }
     }
@@ -976,6 +1159,11 @@ open class SpaceActivity : Activity() {
         bytesDown = proxyForwarder?.bytesDown?.get() ?: 0,
         authChallenges = authChallenges,
         authAnswered = authAnswered,
+        accepted = proxyForwarder?.accepted?.get() ?: -1,
+        museTunnelsOk = proxyForwarder?.museTunnelsOk?.get() ?: -1,
+        museTunnelsFailed = proxyForwarder?.museTunnelsFailed?.get() ?: -1,
+        lastTarget = proxyForwarder?.lastTarget,
+        pageEvidence = pageEvidence.toList(),
     )
 
     /** Buang WebView yang proses rendernya mati, buat baru, muat halaman terakhir. */

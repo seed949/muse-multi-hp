@@ -255,9 +255,94 @@ object ProxyDiagLogic {
     }
 
     /**
+     * v0.19.10: penanda isi halaman muse.ai dari GET / lewat proxy.
+     * Status 200 saja belum cukup: halaman tantangan Cloudflare dan
+     * halaman penolakan juga bisa berstatus 200/403 dengan isi yang
+     * membedakan sebabnya (IP keluar ditolak vs aplikasi Muse).
+     */
+    fun classifyMuseBody(status: Int?, body: String?): String {
+        val b = body.orEmpty().lowercase()
+        return when {
+            status == null -> "tidak ada jawaban"
+            b.contains("just a moment") || b.contains("cf-chl") ||
+                b.contains("challenge-platform") ->
+                "tantangan Cloudflare (IP keluar dicurigai bot)"
+            b.contains("attention required") || b.contains("sorry, you have been blocked") ->
+                "diblokir Cloudflare (IP keluar ditolak)"
+            b.contains("muse") -> "halaman Muse"
+            else -> "isi tidak dikenal"
+        }
+    }
+
+    /**
+     * v0.19.10: kesimpulan rantai Tes Proxy dari bukti tahapannya,
+     * bukan satu pesan umum. [directError]/[localError] sebab gagal
+     * membuka tunnel; [museStatus] status GET /; [wsStatus] status
+     * probe WebSocket (null + [wsError] = gagal sampai server).
+     */
+    fun chainConclusion(
+        directError: String?,
+        localError: String?,
+        museStatus: Int?,
+        bodyKind: String?,
+        wsStatus: Int?,
+        wsError: String?,
+        exitIp: String?,
+    ): String = when {
+        directError != null && localError != null ->
+            "Kesimpulan: proxy-nya sendiri tidak bisa dipakai " +
+                "($directError). Periksa host/port/username/password " +
+                "atau ganti server proxy."
+        directError == null && localError != null ->
+            "Kesimpulan: proxy jalan langsung, tapi penerus lokal " +
+                "slot gagal ($localError) — cacat aplikasi, " +
+                "kirim diagnosis ini ke Bujel."
+        museStatus == 403 || museStatus == 451 ||
+            bodyKind?.contains("Cloudflare") == true ->
+            "Kesimpulan: tunnel proxy jalan, tapi muse.ai/Cloudflare " +
+                "menolak IP keluar proxy ini" +
+                (exitIp?.let { " ($it)" } ?: "") +
+                ". Obatnya ganti server/IP proxy, bukan utak-atik slot."
+        museStatus != null && museStatus in 200..399 && wsError != null ->
+            "Kesimpulan: halaman muse.ai sampai lewat proxy, tapi " +
+                "jalur WebSocket gagal ($wsError) — chat butuh " +
+                "WebSocket, jadi slot tetap error. Ganti server proxy " +
+                "atau kirim diagnosis ini ke Bujel."
+        museStatus != null && museStatus in 200..399 ->
+            "Kesimpulan: rantai proxy sampai muse.ai sehat " +
+                "(halaman + WebSocket sampai server). Kalau slot " +
+                "tetap \"Ada masalah\", sebabnya sesi login slot " +
+                "ditolak IP baru proxy atau cache basi: bersihkan " +
+                "cache slot, bila tetap login ulang slot lewat proxy."
+        else ->
+            "Kesimpulan: " + museStatusMessage(museStatus) + "."
+    }
+
+    /**
+     * v0.19.10: bersihkan teks diagnosis yang akan disalin/dibagikan
+     * Zeed: buang query string URL (bisa berisi token), samarkan
+     * rangkaian panjang mirip token, potong secukupnya. Password
+     * proxy tidak pernah masuk diagnosis dari awal.
+     */
+    fun sanitizeDiagText(raw: String?): String {
+        var t = raw.orEmpty().replace(Regex("\\s+"), " ").trim()
+        t = t.replace(Regex("([?&][^\\s=]+)=[^\\s&]+"), "$1=…")
+        t = t.replace(Regex("[A-Za-z0-9_\\-]{32,}"), "…")
+        return t.take(220)
+    }
+
+    /**
      * Ringkasan diagnosis slot untuk dialog error: proxy apa,
      * password tersimpan atau belum, tunnel penerus berhasil/gagal,
-     * kegagalan terakhir persisnya. Password tidak pernah ikut.
+     * kegagalan terakhir persisnya. Password dan username tidak
+     * pernah ikut (teks ini untuk disalin Zeed satu ketuk).
+     *
+     * v0.19.10: [accepted] = sambungan WebView yang benar-benar
+     * sampai ke penerus lokal. Nol berarti penerus tidak pernah
+     * dipakai — dulu keadaan itu tidak disebut sama sekali sehingga
+     * dugaan "penerus tidak dipakai" tidak bisa dibuktikan/ditolak.
+     * [pageEvidence] = bukti halaman (HTTP error, API gagal, console
+     * error) yang sudah dibersihkan pemanggil.
      */
     fun slotDiagnosis(
         proxy: ProxyConf?,
@@ -268,10 +353,22 @@ object ProxyDiagLogic {
         bytesDown: Long = 0,
         authChallenges: Int = 0,
         authAnswered: Int = 0,
+        accepted: Int = -1,
+        museTunnelsOk: Int = -1,
+        museTunnelsFailed: Int = -1,
+        lastTarget: String? = null,
+        pageEvidence: List<String> = emptyList(),
     ): String {
         if (proxy == null) return "Slot ini tidak memakai proxy."
         val sb = StringBuilder()
-        sb.append("Proxy slot ini: ${ProxyLogic.masked(proxy)}")
+        sb.append(
+            "Proxy slot ini: ${proxy.scheme}://${proxy.host}:${proxy.port}" +
+                if (proxy.username.isNullOrEmpty()) {
+                    " (tanpa login)"
+                } else {
+                    " (berlogin)"
+                },
+        )
         if (!proxy.username.isNullOrEmpty()) {
             sb.append(
                 if (proxy.password.isNullOrEmpty()) {
@@ -281,10 +378,24 @@ object ProxyDiagLogic {
                     "\nPassword proxy tersimpan."
                 },
             )
+            if (accepted >= 0) {
+                sb.append(
+                    "\nWebView menyambung ke penerus lokal: $accepted kali.",
+                )
+            }
             sb.append(
                 "\nSambungan lewat penerus lokal: $tunnelsOk berhasil, " +
                     "$tunnelsFailed gagal.",
             )
+            if (museTunnelsOk >= 0) {
+                sb.append(
+                    "\nTunnel ke muse.ai: $museTunnelsOk berhasil, " +
+                        "$museTunnelsFailed gagal.",
+                )
+            }
+            if (!lastTarget.isNullOrBlank()) {
+                sb.append("\nTujuan terakhir lewat proxy: $lastTarget")
+            }
             // v0.19.9: byte + tantangan auth membedakan sebab yang
             // dulu tercampur jadi satu layar "Ada masalah".
             sb.append(
@@ -296,25 +407,37 @@ object ProxyDiagLogic {
                     "dijawab $authAnswered kali (jalur penerus lokal " +
                     "mengirim login di depan, jadi 0 itu wajar).",
             )
-            if (!lastFailure.isNullOrBlank()) {
-                sb.append("\nKegagalan terakhir: $lastFailure")
-            } else if (tunnelsOk > 0 && tunnelsFailed == 0 && bytesDown == 0L) {
-                sb.append(
-                    "\nTunnel terbuka tapi tidak ada data turun — " +
-                        "kemungkinan muse.ai menolak IP keluar proxy " +
-                        "ini. Tes proxy di dashboard menampilkan IP " +
-                        "keluar dan jawaban muse.ai; bila 403, ganti " +
-                        "server proxy.",
-                )
-            } else if (tunnelsOk > 0 && bytesDown > 0) {
-                sb.append(
-                    "\nJalur proxy terbukti mengalirkan data — error " +
-                        "ini kemungkinan sesi login slot ditolak IP " +
-                        "baru proxy atau cache halaman basi. Coba " +
-                        "Bersihkan cache & muat ulang; bila tetap, " +
-                        "login ulang slot ini lewat proxy.",
-                )
+            when {
+                accepted == 0 ->
+                    sb.append(
+                        "\nPenerus lokal TIDAK PERNAH dipakai WebView — " +
+                            "aturan proxy tidak sampai ke halaman atau " +
+                            "halaman termuat dari cache lama. Tutup slot " +
+                            "ini lalu buka lagi; bila tetap 0, kirim " +
+                            "diagnosis ini ke Bujel.",
+                    )
+                !lastFailure.isNullOrBlank() ->
+                    sb.append("\nKegagalan terakhir: $lastFailure")
+                tunnelsOk > 0 && tunnelsFailed == 0 && bytesDown == 0L ->
+                    sb.append(
+                        "\nTunnel terbuka tapi tidak ada data turun — " +
+                            "kemungkinan muse.ai menolak IP keluar proxy " +
+                            "ini. Tes proxy menampilkan IP keluar dan " +
+                            "jawaban muse.ai; bila 403, ganti server proxy.",
+                    )
+                tunnelsOk > 0 && bytesDown > 0 ->
+                    sb.append(
+                        "\nJalur proxy terbukti mengalirkan data — error " +
+                            "ini kemungkinan sesi login slot ditolak IP " +
+                            "baru proxy atau cache halaman basi. Coba " +
+                            "Bersihkan cache & muat ulang; bila tetap, " +
+                            "login ulang slot ini lewat proxy.",
+                    )
             }
+        }
+        if (pageEvidence.isNotEmpty()) {
+            sb.append("\nBukti halaman:")
+            pageEvidence.take(8).forEach { sb.append("\n- $it") }
         }
         return sb.toString()
     }

@@ -23,8 +23,11 @@ class PageErrorLogicTest {
 
     @Test
     fun `percakapan panjang yang menyebut frasa tidak salah kenali`() {
+        // v0.19.10: percakapan sehat selalu punya kotak chat;
+        // layar error tidak. Teks panjang saja bukan lagi penolak.
         val chat = "Ada masalah " + "x".repeat(400) + " coba lagi"
-        assertFalse(PageErrorLogic.isMuseErrorPage(chat))
+        assertFalse(PageErrorLogic.isMuseErrorPage(chat, hasChatInput = true))
+        assertTrue(PageErrorLogic.isMuseErrorPage(chat, hasChatInput = false))
         assertFalse(PageErrorLogic.isMuseErrorPage("Halo, apa kabar?"))
         assertFalse(PageErrorLogic.isMuseErrorPage(""))
         assertFalse(PageErrorLogic.isMuseErrorPage(null))

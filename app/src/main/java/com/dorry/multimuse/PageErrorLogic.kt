@@ -50,10 +50,22 @@ object PageErrorLogic {
      * (Indonesia/Inggris). Syarat pendek mencegah salah kenali
      * percakapan yang sekadar menyebut frasa itu.
      */
-    fun isMuseErrorPage(bodyText: String?): Boolean {
+    fun isMuseErrorPage(bodyText: String?): Boolean =
+        isMuseErrorPage(bodyText, hasChatInput = false)
+
+    /**
+     * v0.19.10: teks halaman error bisa lebih panjang dari 300
+     * (navigasi/sidebar ikut terbaca innerText) sehingga dialog
+     * diagnosis tidak pernah tampil ke Zeed. Syarat pengganti yang
+     * lebih kuat: frasa error ada DAN kotak chat tidak ada —
+     * percakapan sehat yang menyebut frasa itu selalu punya kotak
+     * chat, layar error tidak.
+     */
+    fun isMuseErrorPage(bodyText: String?, hasChatInput: Boolean): Boolean {
         val t = bodyText?.replace(Regex("\\s+"), " ")?.trim()?.lowercase()
             ?: return false
-        if (t.isEmpty() || t.length > 300) return false
+        if (t.isEmpty() || hasChatInput) return false
+        if (t.length > 2000) return false
         val id = t.contains("ada masalah") && t.contains("coba lagi")
         val en = t.contains("something went wrong") &&
             (t.contains("try again") || t.contains("retry"))

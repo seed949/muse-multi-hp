@@ -43,6 +43,7 @@ import com.dorry.multimuse.data.AutoBackupStore
 import com.dorry.multimuse.data.AvatarStore
 import com.dorry.multimuse.data.DownloadDirFile
 import com.dorry.multimuse.data.LoginStatusStore
+import com.dorry.multimuse.data.ProxyDiagStore
 import com.dorry.multimuse.data.ProxyStore
 import com.dorry.multimuse.data.QuotaHistoryStore
 import com.dorry.multimuse.data.QuotaRefreshStore
@@ -2094,6 +2095,25 @@ class MainActivity : Activity() {
      * (kolom kosong + username sama = password lama tetap dipakai).
      * Semua kolom dikosongkan = proxy dimatikan.
      */
+    /** v0.19.10: salin teks diagnosis/hasil tes satu ketuk. */
+    private fun copyToClipboard(label: String, text: String) {
+        try {
+            val clipboard = getSystemService(
+                android.content.Context.CLIPBOARD_SERVICE,
+            ) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(
+                android.content.ClipData.newPlainText(label, text),
+            )
+            Toast.makeText(
+                this,
+                "Tersalin — tempel kirim ke Bujel",
+                Toast.LENGTH_LONG,
+            ).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Gagal menyalin", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun showProxyDialog(space: Space) {
         val current = ProxyStore.load(this, space.slot)
         val schemes = listOf("http", "https", "socks5", "socks4")
@@ -2210,6 +2230,32 @@ class MainActivity : Activity() {
         val status = TextView(this).apply {
             textSize = 13f
             setPadding(0, dp(10), 0, 0)
+            // v0.19.10: hasil tes rantai bisa dipilih/disalin.
+            setTextIsSelectable(true)
+        }
+        // v0.19.10: salin satu ketuk — hasil tes rantai terakhir
+        // dan diagnosis slot terakhir (ditulis proses slot saat
+        // layar error), supaya Zeed bisa mengirim buktinya ke
+        // Bujel tanpa tangkapan layar panjang.
+        var lastTestMessage: String? = null
+        val copyTestButton = Button(this).apply {
+            text = "Salin hasil tes"
+            visibility = android.view.View.GONE
+            setOnClickListener {
+                lastTestMessage?.let { copyToClipboard("hasil tes proxy", it) }
+            }
+        }
+        val lastDiag = ProxyDiagStore.read(this, space.slot)
+        val copyDiagButton = Button(this).apply {
+            text = "Salin diagnosis slot terakhir"
+            visibility = if (lastDiag == null) {
+                android.view.View.GONE
+            } else {
+                android.view.View.VISIBLE
+            }
+            setOnClickListener {
+                lastDiag?.let { copyToClipboard("diagnosis proxy", it) }
+            }
         }
         container.addView(info)
         container.addView(label("Jenis proxy"))
@@ -2224,6 +2270,8 @@ class MainActivity : Activity() {
         container.addView(passwordRow)
         container.addView(deletePasswordButton)
         container.addView(status)
+        container.addView(copyTestButton)
+        container.addView(copyDiagButton)
         fun readFields(): ProxyFieldResult = ProxyLogic.fromFields(
             scheme = schemes[schemeSpinner.selectedItemPosition],
             host = hostInput.text.toString(),
@@ -2279,7 +2327,12 @@ class MainActivity : Activity() {
                     status.text = "Mengetes proxy…"
                     Thread {
                         val testResult = ProxyTester.test(parsed)
-                        runOnUiThread { status.text = testResult.message }
+                        runOnUiThread {
+                            status.text = testResult.message
+                            lastTestMessage = testResult.message
+                            copyTestButton.visibility =
+                                android.view.View.VISIBLE
+                        }
                     }.start()
                 }
             }
