@@ -2123,9 +2123,8 @@ class MainActivity : Activity() {
                     "Username tersimpan tapi password BELUM tersimpan — " +
                         "isi kolom password dulu."
                 else ->
-                    "Password lama tersimpan terenkripsi dan tidak " +
-                        "ditampilkan; kosongkan kolom password untuk " +
-                        "tetap memakainya."
+                    "Password tersimpan dan terisi di kolom bawah " +
+                        "(titik-titik); tombol Lihat untuk mengeceknya."
             }
             text = "Proxy hanya untuk slot ${space.name}. " +
                 "Kosongkan semua kolom untuk tanpa proxy.\n" +
@@ -2159,11 +2158,55 @@ class MainActivity : Activity() {
             InputType.TYPE_CLASS_NUMBER,
             current?.port?.toString().orEmpty(),
         )
+        // v0.19.8 perintah Zeed: password tidak dienkripsi,
+        // ditampilkan terisi titik-titik supaya terlihat
+        // tersimpan dan bisa dicek dengan tombol Lihat.
         val passwordInput = field(
             "password proxy",
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
-            "",
+            current?.password.orEmpty(),
         )
+        var deletePassword = false
+        val passwordRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(
+                passwordInput,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+            )
+            addView(Button(this@MainActivity).apply {
+                text = "Lihat"
+                setOnClickListener {
+                    val showing = passwordInput.inputType ==
+                        (InputType.TYPE_CLASS_TEXT or
+                            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+                    passwordInput.inputType = if (showing) {
+                        InputType.TYPE_CLASS_TEXT or
+                            InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    } else {
+                        InputType.TYPE_CLASS_TEXT or
+                            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                    }
+                    text = if (showing) "Lihat" else "Sembunyi"
+                    passwordInput.setSelection(passwordInput.text.length)
+                }
+            })
+        }
+        val deletePasswordButton = Button(this).apply {
+            text = "Hapus password"
+            visibility = if (current?.password.isNullOrEmpty()) {
+                android.view.View.GONE
+            } else {
+                android.view.View.VISIBLE
+            }
+            setOnClickListener {
+                // Uji Rin ke-4: hapus hanya lewat aksi eksplisit ini.
+                deletePassword = true
+                passwordInput.setText("")
+                visibility = android.view.View.GONE
+                info.text = "Password akan dihapus saat Simpan ditekan. " +
+                    "Batal untuk membatalkan."
+            }
+        }
         val status = TextView(this).apply {
             textSize = 13f
             setPadding(0, dp(10), 0, 0)
@@ -2178,7 +2221,8 @@ class MainActivity : Activity() {
         container.addView(label("Port"))
         container.addView(portInput)
         container.addView(label("Password"))
-        container.addView(passwordInput)
+        container.addView(passwordRow)
+        container.addView(deletePasswordButton)
         container.addView(status)
         fun readFields(): ProxyFieldResult = ProxyLogic.fromFields(
             scheme = schemes[schemeSpinner.selectedItemPosition],
@@ -2187,6 +2231,7 @@ class MainActivity : Activity() {
             portText = portInput.text.toString(),
             password = passwordInput.text.toString(),
             current = current,
+            deletePassword = deletePassword,
         )
         val dialog = AlertDialog.Builder(this)
             .setTitle("Proxy ${space.name}")

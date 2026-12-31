@@ -115,6 +115,68 @@ class SlotFeaturesTest {
         assertEquals(current, round)
     }
 
+    @Test fun proxyPasswordDeletedOnlyExplicitly() {
+        // Uji Rin ke-4: hapus password hanya aksi eksplisit.
+        val current = ProxyConf("http", "proxy.contoh.id", 8080, "seed", "rahasia")
+        // Username dikosongkan saja: ditolak, password tidak lenyap diam-diam.
+        val emptiedUser = ProxyLogic.fromFields(
+            "http", "proxy.contoh.id", "", "8080", "", current,
+        )
+        assertNull(emptiedUser.conf)
+        assertTrue(emptiedUser.error!!.contains("Hapus password"))
+        // Hapus eksplisit: username tetap, password hilang.
+        val deleted = ProxyLogic.fromFields(
+            "http", "proxy.contoh.id", "seed", "8080", "", current,
+            deletePassword = true,
+        )
+        assertNull(deleted.error)
+        assertEquals("seed", deleted.conf!!.username)
+        assertNull(deleted.conf.password)
+        // Password baru sesudah hapus tetap menang.
+        val replaced = ProxyLogic.fromFields(
+            "http", "proxy.contoh.id", "seed", "8080", "baru", current,
+            deletePassword = true,
+        )
+        assertEquals("baru", replaced.conf!!.password)
+        // Semua kolom kosong = proxy mati (aksi eksplisit mematikan).
+        val off = ProxyLogic.fromFields("http", "", "", "", "", current)
+        assertNull(off.conf)
+        assertNull(off.error)
+    }
+
+    @Test fun proxyDiagnosisNamesExactCause() {
+        assertTrue(
+            ProxyDiagLogic.museStatusMessage(403).contains("menolak IP keluar"),
+        )
+        assertTrue(
+            ProxyDiagLogic.museStatusMessage(407).contains("login proxy ditolak"),
+        )
+        assertTrue(
+            ProxyDiagLogic.museStatusMessage(200).contains("menerima jalur"),
+        )
+        assertTrue(
+            ProxyDiagLogic.upstreamStatusMessage(407).contains("407"),
+        )
+        // Password belum tersimpan disebut sebagai sebab, tanpa nilai password.
+        val noPassword = ProxyDiagLogic.slotDiagnosis(
+            ProxyConf("http", "proxy.contoh.id", 8080, "seed", null),
+            tunnelsOk = 0, tunnelsFailed = 3,
+            lastFailure = "muse.ai:443 — login proxy ditolak proxy (407)",
+        )
+        assertTrue(noPassword.contains("BELUM tersimpan"))
+        assertTrue(noPassword.contains("407"))
+        val healthy = ProxyDiagLogic.slotDiagnosis(
+            ProxyConf("http", "proxy.contoh.id", 8080, "seed", "rahasia"),
+            tunnelsOk = 5, tunnelsFailed = 0, lastFailure = null,
+        )
+        assertTrue(healthy.contains("5 berhasil"))
+        assertFalse(healthy.contains("rahasia"))
+        assertEquals(
+            "Slot ini tidak memakai proxy.",
+            ProxyDiagLogic.slotDiagnosis(null, 0, 0, null),
+        )
+    }
+
     @Test fun proxyAuthAnsweredOnlyForProxyHost() {
         val proxy = ProxyConf("http", "Proxy.Contoh.id", 8080, "seed", "rahasia")
         assertTrue(ProxyLogic.shouldAnswerAuth(proxy, "proxy.contoh.id"))

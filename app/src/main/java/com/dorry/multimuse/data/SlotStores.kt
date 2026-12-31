@@ -107,32 +107,38 @@ object LoginStatusStore {
 }
 
 /**
- * Proxy per slot (fitur 1). Isi file = hasil enkripsi AES/GCM dengan kunci
- * Android Keystore — sandi proxy tidak pernah tersimpan polos di HP dan
- * tidak ikut backup kecuali Seed mencentang sendiri saat backup.
+ * Proxy per slot (fitur 1). v0.19.8 perintah Zeed: password proxy
+ * tidak usah dienkripsi — disimpan sederhana apa adanya di file
+ * privat aplikasi supaya terlihat tersimpan dan bisa dicek di
+ * dialog (titik-titik + tombol Lihat). Tetap tidak pernah di-log
+ * dan hanya dikirim ke proxy slot itu sendiri.
+ *
+ * Migrasi: file lama terenkripsi AES/GCM (proxy_<slot>.enc) tetap
+ * dibaca sekali lalu ditulis ulang sederhana; file barunya
+ * proxy_<slot>.txt. Dekripsi lama hanya untuk migrasi ini.
  */
 object ProxyStore {
     private const val KEY_ALIAS = "muse_multi_proxy_key"
-    private fun name(slot: Int) = "proxy_$slot.enc"
+    private fun name(slot: Int) = "proxy_$slot.txt"
+    private fun legacyName(slot: Int) = "proxy_$slot.enc"
 
     fun save(context: Context, slot: Int, proxy: ProxyConf?) {
+        SharedFiles.delete(context, legacyName(slot))
         if (proxy == null) {
             SharedFiles.delete(context, name(slot))
             return
         }
-        val plain = ProxyLogic.serialize(proxy).toByteArray(Charsets.UTF_8)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-        val iv = cipher.iv
-        val body = cipher.doFinal(plain)
-        val stored = Base64.encodeToString(iv, Base64.NO_WRAP) + ":" +
-            Base64.encodeToString(body, Base64.NO_WRAP)
-        SharedFiles.write(context, name(slot), stored)
+        SharedFiles.write(context, name(slot), ProxyLogic.serialize(proxy))
     }
 
     fun load(context: Context, slot: Int): ProxyConf? {
-        val raw = SharedFiles.read(context, name(slot))?.trim() ?: return null
-        return try {
+        SharedFiles.read(context, name(slot))?.trim()
+            ?.let { ProxyLogic.parse(it) }
+            ?.let { return it }
+        // Migrasi file terenkripsi versi lama, sekali saja.
+        val raw = SharedFiles.read(context, legacyName(slot))?.trim()
+            ?: return null
+        val migrated = try {
             val parts = raw.split(":", limit = 2)
             if (parts.size != 2) return null
             val iv = Base64.decode(parts[0], Base64.NO_WRAP)
@@ -143,10 +149,16 @@ object ProxyStore {
         } catch (e: Exception) {
             null
         }
+        if (migrated != null) save(context, slot, migrated)
+        return migrated
     }
 
-    fun clear(context: Context, slot: Int) = SharedFiles.delete(context, name(slot))
+    fun clear(context: Context, slot: Int) {
+        SharedFiles.delete(context, name(slot))
+        SharedFiles.delete(context, legacyName(slot))
+    }
 
+    /** Kunci lama, hanya untuk membaca file terenkripsi migrasi. */
     private fun secretKey(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }

@@ -43,6 +43,24 @@ class ProxyForwarder(private val upstream: ProxyConf) {
     }
     private val permits = Semaphore(MAX_TUNNELS)
 
+    // v0.19.8: catatan diagnosis — kegagalan penerus dulu dibuang
+    // jadi 502 diam sehingga slot hanya menampilkan "Ada masalah"
+    // tanpa sebab. Sekarang dihitung dan kegagalan terakhir
+    // dicatat (target + sebab, tanpa kredensial) untuk dialog error.
+    @Volatile var tunnelsOk: Int = 0
+        private set
+    @Volatile var tunnelsFailed: Int = 0
+        private set
+    @Volatile var lastFailure: String? = null
+        private set
+
+    val isRunning: Boolean get() = server?.isClosed == false
+
+    private fun recordFailure(target: String, e: Exception) {
+        tunnelsFailed++
+        lastFailure = "$target — ${e.message ?: e.javaClass.simpleName}"
+    }
+
     /** Mulai dengar di 127.0.0.1 port acak; kembalikan port-nya. */
     fun start(): Int {
         stop()
@@ -106,10 +124,12 @@ class ProxyForwarder(private val upstream: ProxyConf) {
             val tunnel = try {
                 openUpstreamTunnel(host, port)
             } catch (e: Exception) {
+                recordFailure("$host:$port", e)
                 reply(cout, "502 Bad Gateway")
                 client.close()
                 return
             }
+            tunnelsOk++
             reply(cout, "200 Connection Established")
             relay(client, cin, tunnel)
         } else {
@@ -133,10 +153,12 @@ class ProxyForwarder(private val upstream: ProxyConf) {
                     connectToProxy()
                 }
             } catch (e: Exception) {
+                recordFailure("$host:$port", e)
                 reply(cout, "502 Bad Gateway")
                 client.close()
                 return
             }
+            tunnelsOk++
             val uout = upstreamSocket.getOutputStream()
             val sb = StringBuilder()
             if (upstream.scheme.startsWith("socks")) {
@@ -219,7 +241,7 @@ class ProxyForwarder(private val upstream: ProxyConf) {
             val head = readHead(input) ?: throw IOException("proxy tidak menjawab")
             val status = head.lineSequence().firstOrNull().orEmpty()
             if (!status.contains(" 200")) {
-                throw IOException("proxy menjawab: $status")
+                throw IOException(ProxyDiagLogic.upstreamStatusMessage(statusCode(status)))
             }
             // Sisa byte sesudah header (jarang) harus ikut diteruskan:
             // bungkus socket supaya relay membaca dari buffer ini dulu.
@@ -331,8 +353,13 @@ class ProxyForwarder(private val upstream: ProxyConf) {
 
     /** Relay dua arah sampai salah satu tutup; lalu tutup keduanya. */
     private fun relay(client: Socket, cin: InputStream, upstreamSocket: Socket) {
-        client.soTimeout = 0
-        upstreamSocket.soTimeout = 0
+        // v0.19.8: batas diam 5 menit — tunnel setengah mati
+        // (jaringan pindah, peer hilang tanpa FIN) dulu menahan
+        // izin tunnel selamanya sampai 32 tunnel habis dan
+        // sambungan baru ditutup diam-diam. HTTP/2 PING dan
+        // WebSocket ping muse.ai jauh lebih sering dari ini.
+        client.soTimeout = RELAY_IDLE_TIMEOUT_MS
+        upstreamSocket.soTimeout = RELAY_IDLE_TIMEOUT_MS
         val uin = upstreamSocket.getInputStream()
         val cout = client.getOutputStream()
         val uout = upstreamSocket.getOutputStream()
@@ -375,7 +402,11 @@ class ProxyForwarder(private val upstream: ProxyConf) {
     }
 
     companion object {
-        private const val MAX_TUNNELS = 32
+        // v0.19.8: 32 terlalu sempit untuk aplikasi web modern
+        // (banyak origin + WebSocket/SSE berumur panjang); izin
+        // habis = sambungan baru ditutup tanpa sebab terlihat.
+        private const val MAX_TUNNELS = 128
+        private const val RELAY_IDLE_TIMEOUT_MS = 300_000
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val HEADER_TIMEOUT_MS = 30_000
         private const val MAX_HEAD_BYTES = 64 * 1024
@@ -399,6 +430,10 @@ class ProxyForwarder(private val upstream: ProxyConf) {
             }
             return if (buf.size() == 0) null else buf.toString("ISO-8859-1")
         }
+
+        /** Kode status dari baris status HTTP, null bila tidak terbaca. */
+        internal fun statusCode(statusLine: String): Int? =
+            statusLine.split(" ").getOrNull(1)?.toIntOrNull()
 
         internal fun splitHostPort(target: String, defaultPort: Int): Pair<String, Int> {
             val t = target.trim()

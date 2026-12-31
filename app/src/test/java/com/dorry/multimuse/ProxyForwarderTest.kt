@@ -113,6 +113,53 @@ class ProxyForwarderTest {
         }
     }
 
+    @Test fun failureRecordedForDiagnosis() {
+        // v0.19.8: kegagalan upstream dicatat sebabnya (407),
+        // bukan dibuang jadi 502 diam.
+        val upstreamServer = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        val upstreamThread = thread {
+            upstreamServer.accept().use { socket ->
+                val input = BufferedInputStream(socket.getInputStream())
+                ProxyForwarder.readHead(input)
+                socket.getOutputStream().write(
+                    "HTTP/1.1 407 Proxy Authentication Required\r\n\r\n"
+                        .toByteArray(Charsets.ISO_8859_1),
+                )
+                socket.getOutputStream().flush()
+            }
+        }
+        val forwarder = ProxyForwarder(
+            ProxyConf("http", "127.0.0.1", upstreamServer.localPort, "seed", "salah"),
+        )
+        val localPort = forwarder.start()
+        try {
+            assertTrue(forwarder.isRunning)
+            Socket("127.0.0.1", localPort).use { client ->
+                client.soTimeout = 5_000
+                val out = client.getOutputStream()
+                val input = BufferedInputStream(client.getInputStream())
+                out.write(
+                    "CONNECT muse.ai:443 HTTP/1.1\r\nHost: muse.ai:443\r\n\r\n"
+                        .toByteArray(Charsets.ISO_8859_1),
+                )
+                out.flush()
+                assertTrue(ProxyForwarder.readHead(input).orEmpty().contains("502"))
+            }
+            assertEquals(1, forwarder.tunnelsFailed)
+            assertEquals(0, forwarder.tunnelsOk)
+            assertTrue(forwarder.lastFailure!!.contains("muse.ai:443"))
+            assertTrue(forwarder.lastFailure!!.contains("407"))
+            assertTrue(!forwarder.lastFailure!!.contains("salah"))
+        } finally {
+            forwarder.stop()
+            upstreamServer.close()
+            upstreamThread.join(5_000)
+        }
+        assertTrue(!forwarder.isRunning)
+        assertEquals(407, ProxyForwarder.statusCode("HTTP/1.1 407 Proxy Authentication Required"))
+        assertEquals(null, ProxyForwarder.statusCode("bukan status"))
+    }
+
     @Test fun splitHostPortParsesTargets() {
         assertEquals("muse.ai" to 443, ProxyForwarder.splitHostPort("muse.ai:443", 443))
         assertEquals("::1" to 8443, ProxyForwarder.splitHostPort("[::1]:8443", 443))

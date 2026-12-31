@@ -78,6 +78,7 @@ object ProxyLogic {
         portText: String,
         password: String,
         current: ProxyConf?,
+        deletePassword: Boolean = false,
     ): ProxyFieldResult {
         val cleanHost = host.trim().lowercase().removeSuffix(".")
         val cleanUser = username.trim()
@@ -120,8 +121,26 @@ object ProxyLogic {
         if (cleanScheme !in SCHEMES) {
             return ProxyFieldResult(null, "Jenis proxy tidak dikenal.")
         }
+        // v0.19.8 (uji Rin ke-4): password hanya hilang lewat aksi
+        // eksplisit tombol Hapus password, bukan karena kolom
+        // dikosongkan. Username dikosongkan selagi password lama
+        // tersimpan = ditolak dengan petunjuk, supaya password
+        // tidak lenyap diam-diam (format simpan tanpa username
+        // memang tidak membawa password).
+        if (cleanUser.isEmpty() && !hasPassword && !deletePassword &&
+            !current?.password.isNullOrEmpty()
+        ) {
+            return ProxyFieldResult(
+                null,
+                "Username dikosongkan tapi password lama masih " +
+                    "tersimpan. Pakai tombol Hapus password kalau " +
+                    "memang mau menghapus login, atau kosongkan semua " +
+                    "kolom untuk mematikan proxy.",
+            )
+        }
         val keptPassword = when {
             hasPassword -> password
+            deletePassword -> null
             cleanUser.isNotEmpty() && current != null &&
                 current.username == cleanUser -> current.password
             else -> null
@@ -130,7 +149,11 @@ object ProxyLogic {
         // proxy berlogin pasti menolak, dan dulu tersimpan diam-diam
         // (data lama hasil parse gabungan bisa punya username tanpa
         // password). Tolak dengan pesan jelas, jangan simpan setengah.
-        if (cleanUser.isNotEmpty() && keptPassword.isNullOrEmpty()) {
+        // Pengecualian v0.19.8: hapus password eksplisit memang
+        // menyisakan username tanpa password atas pilihan pengguna.
+        if (cleanUser.isNotEmpty() && keptPassword.isNullOrEmpty() &&
+            !deletePassword
+        ) {
             return ProxyFieldResult(
                 null,
                 "Password proxy belum tersimpan — isi kolom password dulu.",
@@ -191,6 +214,85 @@ object ProxyLogic {
             else -> "${encode(p.username)}:${encode(p.password)}@"
         }
         return "${p.scheme}://$cred${p.host}:${p.port}"
+    }
+}
+
+/**
+ * v0.19.8: diagnosis proxy jujur — sebab persis, bukan hanya
+ * "Ada masalah". Slot proxy Zeed masih error sesudah v0.19.7 dan
+ * aplikasi tidak mencatat sebabnya sama sekali: kegagalan penerus
+ * lokal dibuang jadi 502 diam, Tes Proxy hanya membuktikan CONNECT
+ * TCP (bukan muse.ai menerima IP keluar proxy itu).
+ */
+object ProxyDiagLogic {
+
+    /**
+     * Arti kode status HTTP jawaban muse.ai lewat proxy (GET tanpa
+     * cookie). 403/451 = IP keluar ditolak; 407 = login proxy
+     * ditolak; 200/3xx = muse.ai menerima jalur ini.
+     */
+    fun museStatusMessage(status: Int?): String = when {
+        status == null ->
+            "muse.ai tidak menjawab lewat proxy ini"
+        status == 407 ->
+            "login proxy ditolak (407) — periksa username/password"
+        status == 403 || status == 451 ->
+            "muse.ai menolak IP keluar proxy ini ($status) — " +
+                "proxy jalan tapi IP-nya ditolak, ganti server proxy"
+        status in 200..399 ->
+            "muse.ai menerima jalur proxy ini (status $status)"
+        status >= 500 ->
+            "muse.ai menjawab error server ($status) lewat proxy ini"
+        else -> "muse.ai menjawab status $status lewat proxy ini"
+    }
+
+    /** Sebab dari status jawaban proxy upstream saat CONNECT. */
+    fun upstreamStatusMessage(status: Int?): String = when {
+        status == null -> "proxy tidak menjawab CONNECT"
+        status == 407 -> "login proxy ditolak proxy (407)"
+        status == 403 -> "proxy menolak tujuan ini (403)"
+        else -> "proxy menjawab $status saat CONNECT"
+    }
+
+    /**
+     * Ringkasan diagnosis slot untuk dialog error: proxy apa,
+     * password tersimpan atau belum, tunnel penerus berhasil/gagal,
+     * kegagalan terakhir persisnya. Password tidak pernah ikut.
+     */
+    fun slotDiagnosis(
+        proxy: ProxyConf?,
+        tunnelsOk: Int,
+        tunnelsFailed: Int,
+        lastFailure: String?,
+    ): String {
+        if (proxy == null) return "Slot ini tidak memakai proxy."
+        val sb = StringBuilder()
+        sb.append("Proxy slot ini: ${ProxyLogic.masked(proxy)}")
+        if (!proxy.username.isNullOrEmpty()) {
+            sb.append(
+                if (proxy.password.isNullOrEmpty()) {
+                    "\nPassword proxy BELUM tersimpan — itu sebabnya " +
+                        "proxy berlogin menolak. Isi password di dialog proxy."
+                } else {
+                    "\nPassword proxy tersimpan."
+                },
+            )
+            sb.append(
+                "\nSambungan lewat penerus lokal: $tunnelsOk berhasil, " +
+                    "$tunnelsFailed gagal.",
+            )
+            if (!lastFailure.isNullOrBlank()) {
+                sb.append("\nKegagalan terakhir: $lastFailure")
+            } else if (tunnelsOk > 0 && tunnelsFailed == 0) {
+                sb.append(
+                    "\nPenerus lokal tidak mencatat kegagalan — " +
+                        "kemungkinan muse.ai menolak IP keluar proxy " +
+                        "ini atau cache halaman basi. Tes proxy di " +
+                        "dashboard menampilkan IP keluar dan jawaban muse.ai.",
+                )
+            }
+        }
+        return sb.toString()
     }
 }
 

@@ -515,7 +515,15 @@ open class SpaceActivity : Activity() {
         approvalHandler.postDelayed(approvalChecker, APPROVAL_POLL_FAST_MS)
         // Proxy/tema bisa diganti dari dashboard selagi slot ini hidup.
         val freshProxy = ProxyStore.load(this, slot)
-        if (ProxyLogic.serializeOrEmpty(freshProxy) != appliedProxyKey && ::webView.isInitialized) {
+        // v0.19.8: penerus lokal bisa mati (proses slot lama,
+        // server socket tertutup) walau konfigurasi tidak berubah
+        // — dulu aturan ProxyController tetap menunjuk port mati
+        // dan slot error tanpa sebab. Pasang ulang bila begitu.
+        val forwarderDead = !freshProxy?.username.isNullOrEmpty() &&
+            proxyForwarder?.isRunning != true
+        if ((ProxyLogic.serializeOrEmpty(freshProxy) != appliedProxyKey ||
+                forwarderDead) && ::webView.isInitialized
+        ) {
             slotProxy = freshProxy
             applyProxyThen { webView.reload() }
         }
@@ -664,7 +672,8 @@ open class SpaceActivity : Activity() {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     progressBar.visibility = View.GONE
                     crashMessage.text =
-                        PageErrorLogic.messageFor(code, space.name)
+                        PageErrorLogic.messageFor(code, space.name) +
+                            "\n\n" + proxyDiagnosis()
                     webViewContainer.visibility = View.GONE
                     crashView.visibility = View.VISIBLE
                 }
@@ -918,6 +927,7 @@ open class SpaceActivity : Activity() {
                     "muse.ai menampilkan layar error-nya sendiri. " +
                         "Penyebab tersering: cache halaman lama sesudah " +
                         "muse.ai berubah, atau sesi/koneksi bermasalah.\n\n" +
+                        proxyDiagnosis() + "\n\n" +
                         "Bersihkan cache slot ini dan muat ulang? " +
                         "Login dan data kamu tidak dihapus.",
                 )
@@ -933,6 +943,14 @@ open class SpaceActivity : Activity() {
                 .show()
         }
     }
+
+    /** v0.19.8: diagnosis proxy slot ini untuk layar/dialog error. */
+    private fun proxyDiagnosis(): String = ProxyDiagLogic.slotDiagnosis(
+        proxy = slotProxy,
+        tunnelsOk = proxyForwarder?.tunnelsOk ?: 0,
+        tunnelsFailed = proxyForwarder?.tunnelsFailed ?: 0,
+        lastFailure = proxyForwarder?.lastFailure,
+    )
 
     /** Buang WebView yang proses rendernya mati, buat baru, muat halaman terakhir. */
     private fun recreateWebView() {
@@ -950,7 +968,9 @@ open class SpaceActivity : Activity() {
         }
         webView = createWebView()
         webViewContainer.visibility = View.VISIBLE
-        webView.loadUrl(lastUrl)
+        // v0.19.8: pasang ulang proxy/penerus sebelum muat —
+        // WebView baru tidak boleh mewarisi aturan port mati.
+        applyProxyThen { webView.loadUrl(lastUrl) }
     }
 
     /**

@@ -11,33 +11,101 @@ import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLSocketFactory
 
 /**
- * Tes proxy (fitur 1): coba jalur proxy ke muse.ai:443 dan laporkan
- * berhasil/gagal + waktu. Jalan di thread latar dari dashboard.
- * Tidak mengirim data akun apa pun — hanya jabat tangan koneksi.
+ * Tes proxy (fitur 1): coba jalur proxy ke muse.ai dan laporkan
+ * sebab persisnya. Jalan di thread latar dari dashboard. Tidak
+ * mengirim data akun apa pun — GET tanpa cookie.
  *
- * v0.15.1: setelah CONNECT berhasil, ambil IP keluar lewat proxy yang
- * sama dari layanan echo IP (api.ipify.org) supaya Seed bisa melihat
- * IP-nya berubah. Gagal ambil IP tidak menggagalkan tes.
+ * v0.19.8: dulu tes hanya membuktikan CONNECT TCP ke muse.ai:443
+ * (proxy menerima tunnel), padahal slot tetap "Ada masalah" —
+ * muse.ai bisa menolak IP keluar proxy itu (403) walau tunnel
+ * jalan. Sekarang tes juga: TLS + GET https://muse.ai/ lewat
+ * proxy dan melaporkan status HTTP-nya, IP keluar, dan untuk
+ * proxy berlogin jalur penerus lokal yang sama persis dengan
+ * yang dipakai slot (ProxyForwarder), supaya yang dites adalah
+ * mekanisme aslinya, bukan jalur lain.
  */
 object ProxyTester {
 
     data class Result(val ok: Boolean, val message: String)
 
     private const val ECHO_HOST = "api.ipify.org"
+    private const val MUSE_HOST = "muse.ai"
 
     fun test(proxy: ProxyConf): Result {
         val start = System.currentTimeMillis()
         return try {
-            if (proxy.scheme.startsWith("socks")) testSocks(proxy) else testHttpConnect(proxy)
+            val museStatus: Int? = if (proxy.scheme.startsWith("socks")) {
+                testSocks(proxy)
+            } else {
+                connectTunnel(proxy, MUSE_HOST, 443).use { tunnel ->
+                    httpsGetStatus(tunnel, MUSE_HOST)
+                }
+            }
             val ms = System.currentTimeMillis() - start
             val exitIp = try {
                 fetchExitIp(proxy)
             } catch (e: Exception) {
                 null
             }
-            Result(true, ExitIpLogic.message(ms, ProxyLogic.masked(proxy), exitIp))
+            val forwarderNote = if (proxy.username.isNullOrEmpty()) {
+                ""
+            } else {
+                "\n" + testThroughForwarder(proxy)
+            }
+            val ok = museStatus != null && museStatus in 200..399
+            Result(
+                ok,
+                ExitIpLogic.message(ms, ProxyLogic.masked(proxy), exitIp) +
+                    "\n" + ProxyDiagLogic.museStatusMessage(museStatus) +
+                    forwarderNote,
+            )
         } catch (e: Exception) {
             Result(false, "Proxy tidak jalan: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * Tes jalur asli slot: penerus lokal 127.0.0.1 -> proxy
+     * upstream berlogin -> CONNECT muse.ai -> TLS GET. Ini
+     * mekanisme yang sama dengan SpaceActivity, jadi hasil tes
+     * membuktikan/tolak penerusnya, bukan hanya proxy-nya.
+     */
+    private fun testThroughForwarder(proxy: ProxyConf): String {
+        val forwarder = ProxyForwarder(proxy)
+        return try {
+            val localPort = forwarder.start()
+            val local = ProxyConf("http", "127.0.0.1", localPort, null, null)
+            val status = connectTunnel(local, MUSE_HOST, 443).use { tunnel ->
+                httpsGetStatus(tunnel, MUSE_HOST)
+            }
+            "Lewat penerus lokal slot: " +
+                ProxyDiagLogic.museStatusMessage(status)
+        } catch (e: Exception) {
+            "Lewat penerus lokal slot gagal: " +
+                (e.message ?: e.javaClass.simpleName) +
+                (forwarder.lastFailure?.let { " ($it)" } ?: "")
+        } finally {
+            forwarder.stop()
+        }
+    }
+
+    /** TLS di atas tunnel lalu GET / tanpa cookie; kembalikan status. */
+    private fun httpsGetStatus(tunnel: Socket, host: String): Int? {
+        val tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+            .createSocket(tunnel, host, 443, true)
+        tls.soTimeout = 10_000
+        tls.use { ssl ->
+            ssl.getOutputStream().apply {
+                write(
+                    ("GET / HTTP/1.1\r\nHost: $host\r\n" +
+                        "User-Agent: MultySeed-ProxyTest\r\n" +
+                        "Connection: close\r\n\r\n").toByteArray(Charsets.UTF_8),
+                )
+                flush()
+            }
+            val first = BufferedReader(InputStreamReader(ssl.inputStream))
+                .readLine().orEmpty()
+            return ProxyForwarder.statusCode(first)
         }
     }
 
@@ -63,7 +131,13 @@ object ProxyTester {
             // supaya tidak ada byte TLS yang ikut tertelan buffer pembaca.
             val status = readHeaderBlock(socket)
             val firstLine = status.lineSequence().firstOrNull().orEmpty()
-            if (!firstLine.contains(" 200")) throw Exception("proxy menjawab: $firstLine")
+            if (!firstLine.contains(" 200")) {
+                throw Exception(
+                    ProxyDiagLogic.upstreamStatusMessage(
+                        ProxyForwarder.statusCode(firstLine),
+                    ),
+                )
+            }
             return socket
         } catch (e: Exception) {
             try { socket.close() } catch (_: Exception) { }
@@ -84,11 +158,7 @@ object ProxyTester {
         return buf.toString()
     }
 
-    private fun testHttpConnect(proxy: ProxyConf) {
-        connectTunnel(proxy, "muse.ai", 443).use { }
-    }
-
-    private fun testSocks(proxy: ProxyConf) {
+    private fun testSocks(proxy: ProxyConf): Int? {
         val javaProxy = Proxy(
             Proxy.Type.SOCKS,
             InetSocketAddress(proxy.host, proxy.port),
@@ -96,11 +166,12 @@ object ProxyTester {
         val conn = URL("https://muse.ai/").openConnection(javaProxy) as HttpsURLConnection
         conn.connectTimeout = 10_000
         conn.readTimeout = 10_000
-        conn.requestMethod = "HEAD"
+        conn.requestMethod = "GET"
         conn.instanceFollowRedirects = false
         val code = conn.responseCode
         conn.disconnect()
         if (code <= 0) throw Exception("tidak ada jawaban dari muse.ai")
+        return code
     }
 
     /** IP keluar lewat proxy yang sama; null kalau tidak terdeteksi. */
